@@ -591,8 +591,8 @@ def analyze_asset_full(data: MultiTimeframeData) -> FullAssetAnalysis:
     # 2) Вход с «Охотниками за скидками» (Bargain Hunters 33-66% откат внутри Реки H1 + разворот M15 по потоку!)
     if candidate_dir == 0 and river_h1.environment in ("RIVER_UP", "RIVER_DOWN"):
         r_dir = 1 if river_h1.environment == "RIVER_UP" else -1
-        in_good_zone = (r_dir == 1 and 18.0 <= river_h1.position_in_river_pct <= 68.0) or (
-            r_dir == -1 and 32.0 <= river_h1.position_in_river_pct <= 82.0
+        in_good_zone = (r_dir == 1 and 18.0 <= river_h1.position_in_river_pct <= 58.0) or (
+            r_dir == -1 and 42.0 <= river_h1.position_in_river_pct <= 82.0
         )
         m15_turned = m15_last_mono is not None and m15_last_mono.direction == r_dir and nrt_m15.motion_line_dir == r_dir
         if in_good_zone and m15_turned:
@@ -669,14 +669,19 @@ def analyze_asset_full(data: MultiTimeframeData) -> FullAssetAnalysis:
         atr_m15 = sum(b.high - b.low for b in recent_bars) / max(1, len(recent_bars))
         buffer = max(tick * 3, atr_m15 * 0.35)
 
+        # Адекватная защита от слишком узкого стопа (учитываем шпили и спред фьючерса BingX / MT5)
+        if data.asset == "BTCUSDT":
+            min_dist = max(atr_m15 * 1.45, cur_p * 0.0055)
+            max_dist = max(atr_m15 * 4.2, cur_p * 0.015)
+        else:
+            min_dist = max(atr_m15 * 1.25, cur_p * 0.0025)
+            max_dist = max(atr_m15 * 4.0, cur_p * 0.012)
+
         if candidate_dir == 1:
             struct_low = min(nrt_m15.motion_stop_price, min(b.low for b in data.bars_m15[-5:]))
             if neo_m15.primary_pattern and neo_m15.primary_pattern.expected_next_dir == 1:
                 struct_low = min(struct_low, neo_m15.primary_pattern.invalidation_price)
             raw_stop = struct_low - buffer
-            # Защита от слишком микроскопического или гигантского стопа
-            min_dist = max(atr_m15 * 0.9, cur_p * 0.0018)
-            max_dist = max(atr_m15 * 3.8, cur_p * 0.012)
             stop_dist = min(max(cur_p - raw_stop, min_dist), max_dist)
             stop_price = _round_price(data.asset, cur_p - stop_dist)
         else:
@@ -684,8 +689,6 @@ def analyze_asset_full(data: MultiTimeframeData) -> FullAssetAnalysis:
             if neo_m15.primary_pattern and neo_m15.primary_pattern.expected_next_dir == -1:
                 struct_high = max(struct_high, neo_m15.primary_pattern.invalidation_price)
             raw_stop = struct_high + buffer
-            min_dist = max(atr_m15 * 0.9, cur_p * 0.0018)
-            max_dist = max(atr_m15 * 3.8, cur_p * 0.012)
             stop_dist = min(max(raw_stop - cur_p, min_dist), max_dist)
             stop_price = _round_price(data.asset, cur_p + stop_dist)
 
