@@ -131,6 +131,57 @@ class FullAssetAnalysis:
     top_down_summary_ru: str
     signal: Optional[TradeSignal]       # Готовый сигнал, если все условия сошлись прямо сейчас
     watch_hint_ru: str                  # Что ждём, если сигнала прямо в эту минуту нет
+    ict_sweeps: Dict[str, Tuple[int, Optional[float]]] = field(default_factory=dict)
+    ict_sweeps_summary_ru: str = ""
+
+
+def detect_liquidity_sweep(bars: List[Bar], lookback: int = 24, recent_n: int = 3) -> Tuple[int, Optional[float]]:
+    """
+    Информационный детектор ICT Liquidity Sweep (снятие ликвидности) на одном таймфрейме.
+    НЕ влияет на фильтр сигналов — служит только как визуальное доп. подтверждение для трейдера.
+    """
+    if len(bars) < lookback + recent_n + 2:
+        return 0, None
+
+    hist = bars[-(lookback + recent_n):-recent_n]
+    recent = bars[-recent_n:]
+    last_bar = recent[-1]
+
+    pool_high = max(b.high for b in hist)
+    pool_low = min(b.low for b in hist)
+
+    if any(b.low < pool_low for b in recent) and last_bar.close > pool_low:
+        min_pierce = min(b.low for b in recent)
+        bar_range = max(last_bar.high - last_bar.low, 1e-9)
+        if (pool_low - min_pierce) >= bar_range * 0.08:
+            return 1, pool_low
+
+    if any(b.high > pool_high for b in recent) and last_bar.close < pool_high:
+        max_pierce = max(b.high for b in recent)
+        bar_range = max(last_bar.high - last_bar.low, 1e-9)
+        if (max_pierce - pool_high) >= bar_range * 0.08:
+            return -1, pool_high
+
+    return 0, None
+
+
+def _build_ict_sweeps_summary(asset: str, data: MultiTimeframeData) -> Tuple[Dict[str, Tuple[int, Optional[float]]], str]:
+    sweeps = {
+        "D1": detect_liquidity_sweep(data.bars_d1, lookback=20, recent_n=2),
+        "288m": detect_liquidity_sweep(data.bars_288m, lookback=22, recent_n=2),
+        "H1": detect_liquidity_sweep(data.bars_h1, lookback=24, recent_n=3),
+        "M15": detect_liquidity_sweep(data.bars_m15, lookback=24, recent_n=3),
+    }
+    fmt = (lambda p: f"{p:,.2f}") if asset == "XAUUSD" else (lambda p: f"{p:,.1f}")
+    bull = [f"{tf} ({fmt(lvl)})" for tf, (d, lvl) in sweeps.items() if d == 1 and lvl is not None]
+    bear = [f"{tf} ({fmt(lvl)})" for tf, (d, lvl) in sweeps.items() if d == -1 and lvl is not None]
+    parts: List[str] = []
+    if bull:
+        parts.append("🟢 Снята нижняя ликвидность (бычий свип): " + ", ".join(bull))
+    if bear:
+        parts.append("🔴 Снята верхняя ликвидность (медвежий свип): " + ", ".join(bear))
+    summary = " | ".join(parts) if parts else "нет активного свипа на D1/288m/H1/M15"
+    return sweeps, summary
 
 
 # =====================================================================
@@ -721,6 +772,8 @@ def analyze_asset_full(data: MultiTimeframeData) -> FullAssetAnalysis:
                     f"Ждём разворота M15 вниз (пробоя контроля ML {nrt_m15.motion_stop_price:.2f}) для SHORT, либо закрепления выше берега для смены тренда."
                 )
 
+    ict_sweeps, ict_summary = _build_ict_sweeps_summary(data.asset, data)
+
     return FullAssetAnalysis(
         data=data,
         chart_d1=chart_d1,
@@ -738,4 +791,6 @@ def analyze_asset_full(data: MultiTimeframeData) -> FullAssetAnalysis:
         top_down_summary_ru=td_summary,
         signal=trade_signal,
         watch_hint_ru=watch_hint,
+        ict_sweeps=ict_sweeps,
+        ict_sweeps_summary_ru=ict_summary,
     )
