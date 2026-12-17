@@ -22,12 +22,16 @@ from config import load_settings, register_chat_id, save_settings, update_settin
 from data_feed import fetch_btc_data, fetch_gold_data
 from neely_river_engine import FullAssetAnalysis, analyze_asset_full
 from profit_protection import (
+    add_price_alert,
     can_open_new_signal,
     close_active_trade_manually,
+    delete_price_alert,
+    evaluate_price_alerts,
     evaluate_profit_protection,
     format_full_digest_html,
     format_signal_message_html,
     get_active_trades,
+    get_price_alerts,
     init_db,
     register_new_signal,
 )
@@ -36,8 +40,9 @@ from profit_protection import (
 MAIN_REPLY_KEYBOARD = {
     "keyboard": [
         [{"text": "🥇 Золото (XAUUSD)"}, {"text": "₿ Биткоин (BTC)"}],
-        [{"text": "🎯 Искать сигнал сейчас"}, {"text": "📌 Активные сделки"}],
-        [{"text": "⚙️ Настройки"}, {"text": "❓ Памятка Нили"}],
+        [{"text": "🎯 Искать сигнал сейчас"}, {"text": "🔔 Алерты"}],
+        [{"text": "📌 Активные сделки"}, {"text": "⚙️ Настройки"}],
+        [{"text": "❓ Памятка Нили"}],
     ],
     "resize_keyboard": True,
     "is_persistent": True,
@@ -78,6 +83,7 @@ class NEoWaveBotService:
         self._update_offset = 0
         self.bot_username: str = ""
         self.latest_analysis: Dict[str, FullAssetAnalysis] = {}
+        self._pending_alert_asset: Dict[int, str] = {}
         self._scan_lock = threading.Lock()
         init_db()
 
@@ -246,6 +252,12 @@ class NEoWaveBotService:
                     if has_subscribers:
                         self.broadcast_text(ev.message_html)
 
+                # 1б. Проверка пользовательских ценовых алертов (24/7, одноразовые с автоудалением)
+                alert_hits = evaluate_price_alerts(analysis)
+                for target_cid, alert_html in alert_hits:
+                    self.log(f"[Алерт {asset}] Сработал и удалён для Chat ID {target_cid}")
+                    self.send_text(target_cid, alert_html, reply_markup=MAIN_REPLY_KEYBOARD)
+
                 # 2. Отправка нового сигнала входа (если мы в активных дневных часах и нет дубля)
                 sig = analysis.signal
                 if sig is not None:
@@ -341,6 +353,29 @@ class NEoWaveBotService:
         }
         return txt, kb
 
+    def _build_alerts_markup_and_text(self, chat_id: int) -> Tuple[str, Dict[str, Any]]:
+        alerts = get_price_alerts(chat_id=chat_id)
+        lines = [
+            "🔔 <b>ЦЕНОВЫЕ АЛЕРТЫ (одноразовые)</b>\n"
+            "Выберите актив ниже и введите нужную цену — бот пришлёт уведомление 1 раз при её достижении и сам удалит алерт.\n"
+        ]
+        kb_rows: List[List[Dict[str, str]]] = [
+            [
+                {"text": "🥇 Золото (XAUUSD)", "callback_data": "alert_new:XAUUSD"},
+                {"text": "₿ Биткоин (BTC)", "callback_data": "alert_new:BTCUSDT"},
+            ]
+        ]
+        if alerts:
+            lines.append("<b>Ваши активные алерты:</b>")
+            for al in alerts:
+                p_str = f"{al.target_price:,.2f}" if al.asset == "XAUUSD" else f"{al.target_price:,.1f}"
+                arrow = "📈 ≥" if al.condition == "ABOVE" else "📉 ≤"
+                lines.append(f"  • {html.escape(al.display_name)}: {arrow} <code>{p_str}</code>")
+                kb_rows.append([{"text": f"✖ Удалить {al.asset} {p_str}", "callback_data": f"alert_del:{al.alert_id}"}])
+        else:
+            lines.append("<i>Активных алертов пока нет.</i>")
+        return "\n".join(lines), {"inline_keyboard": kb_rows}
+
     def _handle_message(self, msg: Dict[str, Any]) -> None:
         chat = msg.get("chat", {})
         chat_id = int(chat.get("id", 0))
@@ -397,6 +432,55 @@ class NEoWaveBotService:
             except Exception:
                 self.send_text(chat_id, "Пример команды: <code>/offset +0.80</code> или <code>/offset 0</code>", MAIN_REPLY_KEYBOARD)
             return
+
+        if "Алерты" in text or text.lower() == "/alert":
+            self._pending_alert_asset.pop(chat_id, None)
+            al_txt, al_kb = self._build_alerts_markup_and_text(chat_id)
+            self.send_text(chat_id, al_txt, reply_markup=al_kb)
+            return
+
+        # Если пользователь сейчас вводит цену после выбора актива в меню «🔔 Алерты»
+        if chat_id in self._pending_alert_asset:
+            menu_words = ("Золото", "Биткоин", "Искать сигнал", "Активные сделки", "Настройки", "Памятка", "/")
+            if not any(w in text for w in menu_words):
+                raw_num = text.replace(" ", "").replace(",", ".")
+                try:
+                    target_p = float(raw_num)
+                    if target_p <= 0:
+                        raise ValueError("<= 0")
+                except Exception:
+                    self.send_text(
+                        chat_id,
+                        "⚠️ Не похоже на число. Введите цену цифрами (например: <code>46000</code> или <code>3695.5</code>), или нажмите любую кнопку меню для отмены.",
+                        reply_markup=MAIN_REPLY_KEYBOARD,
+                    )
+                    return
+
+                asset = self._pending_alert_asset.pop(chat_id)
+                cur_a = self.latest_analysis.get(asset)
+                if cur_a is None:
+                    try:
+                        cur_a = self.run_single_asset_analysis(asset)
+                    except Exception:
+                        cur_a = None
+                cur_p = cur_a.data.last_price if cur_a else target_p
+                disp = "🥇 Золото (XAUUSD)" if asset == "XAUUSD" else "₿ Биткоин (BTC-USDT)"
+                rec = add_price_alert(chat_id, asset, disp, target_p, cur_p)
+                p_str = f"{rec.target_price:,.2f}" if asset == "XAUUSD" else f"{rec.target_price:,.1f}"
+                c_str = f"{cur_p:,.2f}" if asset == "XAUUSD" else f"{cur_p:,.1f}"
+                cond_ru = "📈 при росте до уровня" if rec.condition == "ABOVE" else "📉 при падении до уровня"
+                self.send_text(
+                    chat_id,
+                    f"✅ <b>Алерт установлен!</b>\n\n"
+                    f"• Актив: <b>{html.escape(disp)}</b>\n"
+                    f"• Целевая цена: <code>{p_str}</code> <i>({cond_ru})</i>\n"
+                    f"• Текущая цена: <code>{c_str}</code>\n\n"
+                    f"<i>Как только цена дойдёт до уровня, я пришлю уведомление 1 раз и автоматически удалю алерт.</i>",
+                    reply_markup=MAIN_REPLY_KEYBOARD,
+                )
+                return
+            else:
+                self._pending_alert_asset.pop(chat_id, None)
 
         if "Золото" in text or text.lower() == "/xau":
             self.send_text(chat_id, "⏳ Строю хронологический Wave-график и провожу Top-Down разбор Золота (XAUUSD)...")
@@ -553,6 +637,37 @@ class NEoWaveBotService:
             ack_text = f"Сигнал {asset} снят с ведения"
             if chat_id:
                 self.send_text(chat_id, f"✅ Сделка по <b>{html.escape(asset)}</b> вручную снята с отслеживания.", MAIN_REPLY_KEYBOARD)
+        elif data.startswith("alert_new:"):
+            asset = data.split(":")[1]
+            if chat_id:
+                self._pending_alert_asset[chat_id] = asset
+                cur_a = self.latest_analysis.get(asset)
+                if cur_a is None:
+                    try:
+                        cur_a = self.run_single_asset_analysis(asset)
+                    except Exception:
+                        cur_a = None
+                cur_p = cur_a.data.last_price if cur_a else None
+                disp = "🥇 Золото (XAUUSD)" if asset == "XAUUSD" else "₿ Биткоин (BTC-USDT)"
+                ex = "3700 или 3650.5" if asset == "XAUUSD" else "46000 или 44200"
+                cur_line = (
+                    f"\n• Текущая цена: <code>{cur_p:,.2f}</code>" if (cur_p and asset == "XAUUSD")
+                    else (f"\n• Текущая цена: <code>{cur_p:,.1f}</code>" if cur_p else "")
+                )
+                ack_text = f"Введите цену для {asset}"
+                self.send_text(
+                    chat_id,
+                    f"🔔 <b>Новый алерт — {disp}</b>{cur_line}\n\n"
+                    f"Отправьте в чат нужную цену (например: <code>{ex}</code>):",
+                    reply_markup=MAIN_REPLY_KEYBOARD,
+                )
+        elif data.startswith("alert_del:"):
+            aid = int(data.split(":")[1])
+            delete_price_alert(aid)
+            ack_text = "Алерт удалён"
+            if chat_id:
+                al_txt, al_kb = self._build_alerts_markup_and_text(chat_id)
+                self.send_text(chat_id, f"🗑 <b>Алерт удалён.</b>\n\n{al_txt}", reply_markup=al_kb)
 
         if token and cb_id:
             try:
@@ -564,7 +679,7 @@ class NEoWaveBotService:
             except Exception:
                 pass
 
-        if chat_id and not data.startswith("close:"):
+        if chat_id and not data.startswith(("close:", "alert_new:", "alert_del:")):
             st_txt, st_kb = self._build_settings_markup_and_text()
             self.send_text(chat_id, f"✅ <b>{html.escape(ack_text)}</b>\n\n{st_txt}", reply_markup=st_kb)
 
