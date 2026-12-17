@@ -254,7 +254,7 @@ def close_active_trade_manually(asset: str) -> bool:
 
 
 def _fmt_p(asset: str, p: float) -> str:
-    return f"{p:,.2f}" if asset == "XAUUSD" else f"{p:,.1f}"
+    return f"{p:.2f}" if asset == "XAUUSD" else f"{p:.1f}"
 
 
 def add_price_alert(
