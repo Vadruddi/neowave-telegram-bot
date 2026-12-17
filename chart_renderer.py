@@ -28,7 +28,12 @@ from wave_chart import WaveChart, from_log2, to_log2
 def _load_font(size: int, bold: bool = False, mono: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     win_fonts = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"
     if mono:
-        candidates = ["consolab.ttf" if bold else "consola.ttf", "courbd.ttf" if bold else "cour.ttf"]
+        candidates = [
+            "consolab.ttf" if bold else "consola.ttf",
+            "DejaVuSansMono-Bold.ttf" if bold else "DejaVuSansMono.ttf",
+            "DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf",
+            "courbd.ttf" if bold else "cour.ttf",
+        ]
     else:
         candidates = [
             "segoeuib.ttf" if bold else "segoeui.ttf",
@@ -134,7 +139,7 @@ def render_analysis_chart(
 
     # 2. ОБЛАСТЬ ПОСТРОЕНИЯ WAVE CHART (Base-2 Logarithmic Y)
     left_x, top_y = 32, 138
-    right_x, bot_y = W - 168, H - 64
+    right_x, bot_y = W - 190, H - 64
     plot_w = right_x - left_x
     plot_h = bot_y - top_y
 
@@ -300,14 +305,22 @@ def render_analysis_chart(
             draw.text((lx - 5, by - 9), ltxt, font=f_badge, fill=(15, 18, 26))
 
     # 7. УРОВНИ СДЕЛКИ (ВХОД, ОБЪЕКТИВНЫЙ СТОП NRT, БЕЗУБЫТОК/TP1, TP2, TP3)
+    used_badge_ys: List[int] = []
+
     def _draw_price_level(price: float, title: str, color: Tuple[int, int, int], start_u: int):
         ly = y_of_p(price)
         if not (top_y <= ly <= bot_y):
             return
         sx = x_of(max(u_min, start_u))
         draw.line([(sx, ly), (right_x, ly)], fill=color, width=2)
-        draw.rounded_rectangle([right_x + 4, ly - 11, W - 8, ly + 11], radius=5, fill=color)
-        draw.text((right_x + 9, ly - 8), f"{title} {_fmt_p(asset, price)}", font=f_mono, fill=(12, 16, 24))
+        by = ly
+        for prev_y in used_badge_ys:
+            if abs(by - prev_y) < 23:
+                by = prev_y + 23 if by >= prev_y else prev_y - 23
+        by = max(top_y + 12, min(bot_y - 12, by))
+        used_badge_ys.append(by)
+        draw.rounded_rectangle([right_x + 4, by - 11, W - 8, by + 11], radius=5, fill=color)
+        draw.text((right_x + 9, by - 8), f"{title} {_fmt_p(asset, price)}", font=f_mono, fill=(12, 16, 24))
 
     if sig and sig.asset == asset:
         anchor_u = max(u_min, u_max - 8)
