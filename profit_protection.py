@@ -375,6 +375,14 @@ def format_signal_message_html(sig: TradeSignal, analysis: FullAssetAnalysis) ->
     emoji = "🟢" if sig.direction == 1 else "🔴"
     reasons_block = "\n".join(f"  • {html.escape(r)}" for r in sig.reasons_ru)
 
+    same_sweeps = [tf for tf, (sd, _) in analysis.ict_sweeps.items() if sd == sig.direction]
+    opp_sweeps = [tf for tf, (sd, _) in analysis.ict_sweeps.items() if sd == -sig.direction]
+    sweep_note = analysis.ict_sweeps_summary_ru or "нет активного свипа на D1/288m/H1/M15"
+    if same_sweeps:
+        sweep_note += f"  [✅ усиление сигнала: {', '.join(same_sweeps)}]"
+    elif opp_sweeps:
+        sweep_note += f"  [⚠️ встречный свип: {', '.join(opp_sweeps)}]"
+
     return (
         f"{emoji} <b>НОВЫЙ СИГНАЛ: {html.escape(sig.display_name)} — {sig.direction_str}</b>\n"
         f"<i>{html.escape(sig.setup_title_ru)}</i>\n"
@@ -390,7 +398,8 @@ def format_signal_message_html(sig: TradeSignal, analysis: FullAssetAnalysis) ->
         f"🧠 <b>Логика NEoWave + Neely River ({sig.confidence_score:.0f}/100):</b>\n"
         f"{reasons_block}\n\n"
         f"🌊 <b>Кто у руля (H1):</b> {html.escape(analysis.nrt_h1.dominant_group_ru)}\n"
-        f"📊 <b>Индекс MOAT:</b> {html.escape(analysis.moat.state_ru)}"
+        f"📊 <b>Индекс MOAT:</b> {html.escape(analysis.moat.state_ru)}\n"
+        f"⚡ <b>ICT Свипы (доп. инфо):</b> {html.escape(sweep_note)}"
     )
 
 
@@ -446,7 +455,8 @@ def format_full_digest_html(analysis: FullAssetAnalysis) -> str:
         f"━━━━━━━━━━━━━━━━━━━━\n"
         f"🧲 <b>Зоны ордеров M.O.A.T.:</b> {html.escape(analysis.moat.state_ru)}\n"
         f"  • Поддержка: {sup_txt}\n"
-        f"  • Сопротивление: {res_txt}\n\n"
+        f"  • Сопротивление: {res_txt}\n"
+        f"⚡ <b>ICT Свипы (D1/288m/H1/M15):</b> {html.escape(analysis.ict_sweeps_summary_ru or 'нет активного свипа')}\n\n"
         f"🎯 <b>Торговый план сейчас:</b>\n"
         f"{html.escape(analysis.watch_hint_ru)}"
     )
