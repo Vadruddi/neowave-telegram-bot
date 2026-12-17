@@ -1,0 +1,16 @@
+# Секреты и локальные данные (НИКОГДА не загружать на GitHub!)
+settings.json
+*.tmp
+.env
+signals.db
+signals.db-journal
+charts/
+backtest_7days_result.json
+
+# Python кэш и служебные файлы
+__pycache__/
+*.py[cod]
+*$py.class
+*.log
+.venv/
+venv/
