@@ -172,7 +172,7 @@ def _build_ict_sweeps_summary(asset: str, data: MultiTimeframeData) -> Tuple[Dic
         "H1": detect_liquidity_sweep(data.bars_h1, lookback=24, recent_n=3),
         "M15": detect_liquidity_sweep(data.bars_m15, lookback=24, recent_n=3),
     }
-    fmt = (lambda p: f"{p:,.2f}") if asset == "XAUUSD" else (lambda p: f"{p:,.1f}")
+    fmt = (lambda p: f"{p:.2f}") if asset == "XAUUSD" else (lambda p: f"{p:.1f}")
     bull = [f"{tf} ({fmt(lvl)})" for tf, (d, lvl) in sweeps.items() if d == 1 and lvl is not None]
     bear = [f"{tf} ({fmt(lvl)})" for tf, (d, lvl) in sweeps.items() if d == -1 and lvl is not None]
     parts: List[str] = []
