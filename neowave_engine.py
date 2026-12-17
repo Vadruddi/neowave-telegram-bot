@@ -295,7 +295,12 @@ def _check_triangles_5(legs: List[Monowave]) -> List[PatternMatch]:
         thrust_mult = 0.75
         thrust_dir = -d
     elif we.abs_log2 == odd_max and wc.abs_log2 > wa.abs_log2 and wc.time_units >= wa.time_units:
-        # Expanding Triangle
+        # Expanding Triangle: обязательное реальное расхождение экстремумов (C за A, D за B, E за C)!
+        c_breaks_a = (d == 1 and wc.end_price > wa.end_price) or (d == -1 and wc.end_price < wa.end_price)
+        d_breaks_b = (d == 1 and wd.end_price < wb.end_price) or (d == -1 and wd.end_price > wb.end_price)
+        e_breaks_c = (d == 1 and we.end_price > wc.end_price) or (d == -1 and we.end_price < wc.end_price)
+        if not (c_breaks_a and d_breaks_b and e_breaks_c):
+            return []
         tri_cat = "Расширяющийся Треугольник (Expanding)"
         alt_mode = "Standard Alternation (D > B)" if wd.abs_log2 >= wb.abs_log2 else "NEoWave Reverse Alternation (B > D)"
         thrust_mult = 0.50
@@ -318,6 +323,7 @@ def _check_triangles_5(legs: List[Monowave]) -> List[PatternMatch]:
     b_exceeds_a = wb.abs_log2 > wa.abs_log2
     extra_note = "Волна B длиннее A по цене — сигнал повышенной мощности выброса (thrust)!" if b_exceeds_a else "Перекрытие волн B и D подтверждено."
 
+    base_tri_score = 78.0 if "Expanding" in tri_cat else 85.0
     return [
         PatternMatch(
             name_ru=tri_cat,
@@ -325,7 +331,7 @@ def _check_triangles_5(legs: List[Monowave]) -> List[PatternMatch]:
             subtype=alt_mode,
             direction=d,
             expected_next_dir=thrust_dir,
-            score=85.0 + (3.0 if b_exceeds_a else 0.0),
+            score=base_tri_score + (3.0 if b_exceeds_a else 0.0),
             labels=labels,
             invalidation_price=we.end_price,
             projected_target=target_price,
@@ -570,6 +576,7 @@ def _detect_type1_and_type2_confirmations(
     """
     t1_dir, t1_note = 0, ""
     t2_dir, t2_note = 0, ""
+    t1_is_expanding = False
 
     if len(swings) >= 6:
         # Проверяем, не завершился ли паттерн на предпоследнем свинге swings[:-1], а текущий swings[-1] пробивает его линию!
@@ -593,12 +600,13 @@ def _detect_type1_and_type2_confirmations(
                 if broke_line and cur_leg.time_units <= final_prior_leg.time_units:
                     stage2 = cur_leg.abs_log2 >= 0.98 * final_prior_leg.abs_log2
                     t1_dir = cur_leg.direction
+                    t1_is_expanding = "Expanding" in cand.name_ru or "Expanding" in cand.subtype
                     stage_txt = "Стадия 2 (100% перекрытие финальной волны!)" if stage2 else "Стадия 1 (быстрый пробой трендовой линии)"
                     t1_note = f"Type 1 ({stage_txt}): подтверждено завершение «{cand.name_ru}» пробоем линии {cand.confirmation_line.name}."
                     break
 
-    # Type 2 (Yardstick) по последним 8..14 моноволнам (только если нет явного расширяющегося треугольника)
-    if len(monos) >= 9:
+    # Type 2 (Yardstick) по последним 8..14 моноволнам — СТРОГО ЗАПРЕЩЁН при расширяющихся структурах (QOW #1109!)
+    if len(monos) >= 9 and not t1_is_expanding:
         cur = monos[-1]
         window = monos[-9:-1]
         same_dir_prior = [w for w in window if w.direction == cur.direction]
@@ -606,9 +614,10 @@ def _detect_type1_and_type2_confirmations(
         if same_dir_prior and opp_dir_prior:
             yardstick_log = max(w.abs_log2 for w in same_dir_prior)
             yardstick_speed = max(w.speed_log2 for w in same_dir_prior)
-            # Проверяем отсутствие расширяющегося уклона (WARNING Нили в QOW 1109!)
-            expanding_bias = len(same_dir_prior) >= 2 and same_dir_prior[-1].abs_log2 > 1.25 * same_dir_prior[0].abs_log2
-            if not expanding_bias and cur.abs_log2 > yardstick_log * 1.08 and cur.speed_log2 > yardstick_speed * 1.10:
+            # Проверяем отсутствие расширяющегося уклона в ОБЕ стороны (WARNING Нили в QOW #1109!)
+            exp_same = len(same_dir_prior) >= 2 and same_dir_prior[-1].abs_log2 > 1.20 * same_dir_prior[0].abs_log2
+            exp_opp = len(opp_dir_prior) >= 2 and opp_dir_prior[-1].abs_log2 > 1.20 * opp_dir_prior[0].abs_log2
+            if not (exp_same or exp_opp) and cur.abs_log2 > yardstick_log * 1.10 and cur.speed_log2 > yardstick_speed * 1.12:
                 t2_dir = cur.direction
                 t2_note = (
                     f"Type 2 (Эталон степени): текущая волна превысила крупнейший внутренний откат "
