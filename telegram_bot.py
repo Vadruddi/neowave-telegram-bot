@@ -24,12 +24,14 @@ from neely_river_engine import FullAssetAnalysis, analyze_asset_full
 from profit_protection import (
     add_price_alert,
     can_open_new_signal,
+    clear_signal_history,
     close_active_trade_manually,
     delete_price_alert,
     evaluate_price_alerts,
     evaluate_profit_protection,
     format_full_digest_html,
     format_signal_message_html,
+    format_statistics_html,
     get_active_trades,
     get_price_alerts,
     init_db,
@@ -40,7 +42,7 @@ from profit_protection import (
 MAIN_REPLY_KEYBOARD = {
     "keyboard": [
         [{"text": "🥇 Золото (XAUUSD)"}, {"text": "₿ Биткоин (BTC)"}],
-        [{"text": "🎯 Искать сигнал сейчас"}, {"text": "🔔 Алерты"}],
+        [{"text": "📊 Статистика"}, {"text": "🔔 Алерты"}],
         [{"text": "📌 Активные сделки"}, {"text": "⚙️ Настройки"}],
         [{"text": "❓ Памятка Нили"}],
     ],
@@ -441,7 +443,7 @@ class NEoWaveBotService:
 
         # Если пользователь сейчас вводит цену после выбора актива в меню «🔔 Алерты»
         if chat_id in self._pending_alert_asset:
-            menu_words = ("Золото", "Биткоин", "Искать сигнал", "Активные сделки", "Настройки", "Памятка", "/")
+            menu_words = ("Золото", "Биткоин", "Статистика", "Искать сигнал", "Активные сделки", "Настройки", "Памятка", "/")
             if not any(w in text for w in menu_words):
                 raw_num = text.replace(" ", "").replace(",", ".")
                 try:
@@ -506,6 +508,13 @@ class NEoWaveBotService:
                     self.send_text(chat_id, format_signal_message_html(analysis.signal, analysis), reply_markup=MAIN_REPLY_KEYBOARD)
             except Exception as e:
                 self.send_text(chat_id, f"⚠️ Ошибка загрузки котировок Биткоина: {html.escape(str(e))}")
+            return
+
+        if "Статистика" in text or text.lower() == "/stats":
+            tz_off = int(load_settings().get("timezone_offset_hours", 3))
+            stats_html = format_statistics_html(tz_offset_hours=tz_off)
+            kb = {"inline_keyboard": [[{"text": "🗑 Сбросить статистику", "callback_data": "stats:reset"}]]}
+            self.send_text(chat_id, stats_html, reply_markup=kb)
             return
 
         if "Искать сигнал" in text:
@@ -668,6 +677,11 @@ class NEoWaveBotService:
             if chat_id:
                 al_txt, al_kb = self._build_alerts_markup_and_text(chat_id)
                 self.send_text(chat_id, f"🗑 <b>Алерт удалён.</b>\n\n{al_txt}", reply_markup=al_kb)
+        elif data == "stats:reset":
+            clear_signal_history()
+            ack_text = "Статистика очищена"
+            if chat_id:
+                self.send_text(chat_id, "🗑 <b>Статистика закрытых сделок сброшена.</b> Отсчёт начат заново.", MAIN_REPLY_KEYBOARD)
 
         if token and cb_id:
             try:
@@ -679,7 +693,7 @@ class NEoWaveBotService:
             except Exception:
                 pass
 
-        if chat_id and not data.startswith(("close:", "alert_new:", "alert_del:")):
+        if chat_id and not data.startswith(("close:", "alert_new:", "alert_del:", "stats:")):
             st_txt, st_kb = self._build_settings_markup_and_text()
             self.send_text(chat_id, f"✅ <b>{html.escape(ack_text)}</b>\n\n{st_txt}", reply_markup=st_kb)
 
