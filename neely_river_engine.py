@@ -600,6 +600,11 @@ def analyze_asset_full(data: MultiTimeframeData) -> FullAssetAnalysis:
         elif candidate_dir == -1 and (moat.oscillator <= 17.0 or river_h1.position_in_river_pct <= 10.0):
             score -= 25.0
 
+        # Защита Neely River (среда «Озеро» / Top & Bottom Pickers):
+        # В боковике на H1 запрещены входы из самой середины диапазона (35%..65% русла и нейтральный MOAT 35..65)
+        if river_h1.environment == "LAKE" and 35.0 <= river_h1.position_in_river_pct <= 65.0 and 35.0 <= moat.oscillator <= 65.0:
+            score -= 22.0
+
         if moat.in_fast_vacuum:
             score += 6.0
             reasons.append("MOAT фиксирует «вакуум ордеров» впереди — зона быстрого прохождения цены.")
