@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: neowave-telegram-bot
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_CHAT_ID
+        sync: false
+      - key: TZ_OFFSET_HOURS
+        value: "3"
+      - key: GOLD_DEPOSIT_USD
+        value: "1000"
+      - key: BTC_DEPOSIT_USD
+        value: "1000"
+      - key: RISK_PERCENT
+        value: "1.0"
