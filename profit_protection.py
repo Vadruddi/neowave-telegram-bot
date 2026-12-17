@@ -238,8 +238,13 @@ def evaluate_profit_protection(analysis: FullAssetAnalysis) -> List[ProtectionEv
                 risk_r = max(abs(tr.entry_price - tr.initial_stop), 1e-8)
                 cur_r = ((cur_p - tr.entry_price) * d) / risk_r
 
+                # Учитываем внутриминутные касания (High/Low последних M1-свечей ПОСЛЕ входа), чтобы не пропустить касание TP/SL между сканами
+                recent_m1 = [b for b in (analysis.data.bars_m1[-3:] if analysis.data.bars_m1 else []) if b.timestamp >= int(tr.created_ts)]
+                hi_probe = max([cur_p] + [b.high for b in recent_m1])
+                lo_probe = min([cur_p] + [b.low for b in recent_m1])
+
                 # 1. ПРОВЕРКА КАСАНИЯ СТОП-ЛОССА (начального или уже переведённого в безубыток/TP1)
-                stop_hit = (d == 1 and cur_p <= tr.current_stop) or (d == -1 and cur_p >= tr.current_stop)
+                stop_hit = (d == 1 and lo_probe <= tr.current_stop) or (d == -1 and hi_probe >= tr.current_stop)
                 if stop_hit:
                     if tr.status == "OPEN":
                         msg = (
@@ -273,7 +278,7 @@ def evaluate_profit_protection(analysis: FullAssetAnalysis) -> List[ProtectionEv
                     continue
 
                 # 2. ПРОВЕРКА ДОСТИЖЕНИЯ ФИНАЛЬНОЙ ЦЕЛИ TP3 (3:1+)
-                tp3_hit = (d == 1 and cur_p >= tr.tp3) or (d == -1 and cur_p <= tr.tp3)
+                tp3_hit = (d == 1 and hi_probe >= tr.tp3) or (d == -1 and lo_probe <= tr.tp3)
                 if tp3_hit:
                     msg = (
                         f"🏆 <b>ЦЕЛЬ TP3 ДОСТИГНУТА ({cur_r:+.1f}R) — {html.escape(tr.display_name)}!</b>\n\n"
@@ -290,7 +295,7 @@ def evaluate_profit_protection(analysis: FullAssetAnalysis) -> List[ProtectionEv
                     continue
 
                 # 3. ПРОВЕРКА ДОСТИЖЕНИЯ TP2 (фиксация второй 1/3 + стоп на TP1)
-                tp2_hit = (d == 1 and cur_p >= tr.tp2) or (d == -1 and cur_p <= tr.tp2)
+                tp2_hit = (d == 1 and hi_probe >= tr.tp2) or (d == -1 and lo_probe <= tr.tp2)
                 if tp2_hit and tr.status in ("OPEN", "TP1_BE"):
                     conn.execute(
                         "UPDATE active_trades SET status = 'TP2_LOCKED', current_stop = ? WHERE signal_id = ?",
@@ -308,7 +313,7 @@ def evaluate_profit_protection(analysis: FullAssetAnalysis) -> List[ProtectionEv
                     continue
 
                 # 4. ПРОВЕРКА ДОСТИЖЕНИЯ TP1 — ГЛАВНОЕ ПРАВИЛО НИЛИ «RISK TO ZERO» (Безубыток + закрыть 1/3)
-                tp1_hit = (d == 1 and cur_p >= tr.tp1) or (d == -1 and cur_p <= tr.tp1)
+                tp1_hit = (d == 1 and hi_probe >= tr.tp1) or (d == -1 and lo_probe <= tr.tp1)
                 if tp1_hit and tr.status == "OPEN":
                     conn.execute(
                         "UPDATE active_trades SET status = 'TP1_BE', current_stop = ? WHERE signal_id = ?",
