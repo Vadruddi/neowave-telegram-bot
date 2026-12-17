@@ -100,10 +100,18 @@ def init_db() -> None:
                     closed_price REAL,
                     final_status TEXT NOT NULL,
                     created_ts REAL NOT NULL,
-                    closed_ts REAL
+                    closed_ts REAL,
+                    initial_stop REAL,
+                    realized_r REAL DEFAULT 0.0
                 )
                 """
             )
+            # Безопасная миграция для существующих баз данных
+            cols = {row[1] for row in conn.execute("PRAGMA table_info(signal_history)").fetchall()}
+            if "initial_stop" not in cols:
+                conn.execute("ALTER TABLE signal_history ADD COLUMN initial_stop REAL")
+            if "realized_r" not in cols:
+                conn.execute("ALTER TABLE signal_history ADD COLUMN realized_r REAL DEFAULT 0.0")
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS price_alerts (
@@ -173,13 +181,21 @@ def register_new_signal(sig: TradeSignal) -> None:
         try:
             # Если висела старая сделка противоположного направления — закрываем её разворотом в истории
             old_opp = conn.execute(
-                "SELECT signal_id FROM active_trades WHERE asset = ? AND direction != ?",
+                "SELECT signal_id, direction, entry_price, initial_stop, status FROM active_trades WHERE asset = ? AND direction != ?",
                 (sig.asset, sig.direction),
             ).fetchall()
-            for (old_sid,) in old_opp:
+            for old_sid, old_d, old_e, old_sl, old_st in old_opp:
+                r_dist = max(abs(float(old_e) - float(old_sl)), 1e-8)
+                cur_r = ((sig.entry_price - float(old_e)) * int(old_d)) / r_dist
+                if old_st == "TP1_BE":
+                    real_r = round((1.25 / 3.0) + (2.0 / 3.0) * cur_r, 2)
+                elif old_st == "TP2_LOCKED":
+                    real_r = round((1.25 / 3.0) + (2.20 / 3.0) + (1.0 / 3.0) * cur_r, 2)
+                else:
+                    real_r = round(cur_r, 2)
                 conn.execute(
-                    "UPDATE signal_history SET closed_price = ?, final_status = 'REVERSED', closed_ts = ? WHERE signal_id = ?",
-                    (sig.entry_price, time.time(), old_sid),
+                    "UPDATE signal_history SET closed_price = ?, final_status = 'REVERSED', closed_ts = ?, realized_r = ? WHERE signal_id = ?",
+                    (sig.entry_price, time.time(), real_r, old_sid),
                 )
             conn.execute("DELETE FROM active_trades WHERE asset = ? AND direction != ?", (sig.asset, sig.direction))
             conn.execute(
@@ -207,10 +223,10 @@ def register_new_signal(sig: TradeSignal) -> None:
             conn.execute(
                 """
                 INSERT OR REPLACE INTO signal_history
-                (signal_id, asset, direction, entry_price, closed_price, final_status, created_ts, closed_ts)
-                VALUES (?, ?, ?, ?, NULL, 'OPEN', ?, NULL)
+                (signal_id, asset, direction, entry_price, closed_price, final_status, created_ts, closed_ts, initial_stop, realized_r)
+                VALUES (?, ?, ?, ?, NULL, 'OPEN', ?, NULL, ?, 0.0)
                 """,
-                (sig.signal_id, sig.asset, sig.direction, sig.entry_price, sig.created_ts),
+                (sig.signal_id, sig.asset, sig.direction, sig.entry_price, sig.created_ts, sig.stop_loss),
             )
             conn.commit()
         finally:
@@ -384,6 +400,7 @@ def evaluate_profit_protection(analysis: FullAssetAnalysis) -> List[ProtectionEv
                             f"• Результат: <b>-1.0R</b> (плановый контролируемый риск Нили — капитал защищён от глубокой просадки)."
                         )
                         final_st = "STOP_LOSS"
+                        realized_r = -1.0
                     elif tr.status == "TP1_BE":
                         msg = (
                             f"🛡 <b>ВЫХОД ПО БЕЗУБЫТКУ — {html.escape(tr.display_name)}</b>\n\n"
@@ -391,6 +408,7 @@ def evaluate_profit_protection(analysis: FullAssetAnalysis) -> List[ProtectionEv
                             f"• Сделка завершена <b>В ПЛЮСЕ</b> за счёт ранее зафиксированной 1/3 на TP1 (правило Нили «Return OF capital»)."
                         )
                         final_st = "BREAKEVEN_AFTER_TP1"
+                        realized_r = 0.42
                     else:
                         msg = (
                             f"✅ <b>ТРЕЙЛИНГ-СТОП В ПРИБЫЛИ — {html.escape(tr.display_name)}</b>\n\n"
@@ -398,11 +416,12 @@ def evaluate_profit_protection(analysis: FullAssetAnalysis) -> List[ProtectionEv
                             f"• Зафиксирована прибыль по двум ступеням TP1 + TP2!"
                         )
                         final_st = "TRAILED_PROFIT"
+                        realized_r = 1.57
 
                     conn.execute("DELETE FROM active_trades WHERE signal_id = ?", (tr.signal_id,))
                     conn.execute(
-                        "UPDATE signal_history SET closed_price = ?, final_status = ?, closed_ts = ? WHERE signal_id = ?",
-                        (cur_p, final_st, time.time(), tr.signal_id),
+                        "UPDATE signal_history SET closed_price = ?, final_status = ?, closed_ts = ?, realized_r = ? WHERE signal_id = ?",
+                        (tr.current_stop, final_st, time.time(), realized_r, tr.signal_id),
                     )
                     events.append(ProtectionEvent(tr.signal_id, asset, "STOP_HIT", msg))
                     continue
@@ -416,10 +435,11 @@ def evaluate_profit_protection(analysis: FullAssetAnalysis) -> List[ProtectionEv
                         f"• Текущая цена: <code>{_fmt_p(asset, cur_p)}</code> (цель TP3: <code>{_fmt_p(asset, tr.tp3)}</code>)\n"
                         f"• <b>Действие по Нили:</b> зафиксируйте финальную 1/3 позиции (или оставьте символический остаток под стоп на TP2 <code>{_fmt_p(asset, tr.tp2)}</code>, пока часовая Река ускоряется)."
                     )
+                    tp3_r = round((1.25 + 2.20 + abs(tr.tp3 - tr.entry_price) / risk_r) / 3.0, 2)
                     conn.execute("DELETE FROM active_trades WHERE signal_id = ?", (tr.signal_id,))
                     conn.execute(
-                        "UPDATE signal_history SET closed_price = ?, final_status = 'TP3_WIN', closed_ts = ? WHERE signal_id = ?",
-                        (cur_p, time.time(), tr.signal_id),
+                        "UPDATE signal_history SET closed_price = ?, final_status = 'TP3_WIN', closed_ts = ?, realized_r = ? WHERE signal_id = ?",
+                        (tr.tp3, time.time(), tp3_r, tr.signal_id),
                     )
                     events.append(ProtectionEvent(tr.signal_id, asset, "TP3_WIN", msg))
                     continue
@@ -479,8 +499,8 @@ def evaluate_profit_protection(analysis: FullAssetAnalysis) -> List[ProtectionEv
                     if flow_broken:
                         conn.execute("DELETE FROM active_trades WHERE signal_id = ?", (tr.signal_id,))
                         conn.execute(
-                            "UPDATE signal_history SET closed_price = ?, final_status = 'EARLY_EXIT_PROTECTION', closed_ts = ? WHERE signal_id = ?",
-                            (cur_p, time.time(), tr.signal_id),
+                            "UPDATE signal_history SET closed_price = ?, final_status = 'EARLY_EXIT_PROTECTION', closed_ts = ?, realized_r = ? WHERE signal_id = ?",
+                            (cur_p, time.time(), round(cur_r, 2), tr.signal_id),
                         )
                         msg = (
                             f"⚠️ <b>PROFIT PROTECTION: ДОСРОЧНЫЙ ВЫХОД — {html.escape(tr.display_name)}</b>\n\n"
@@ -494,6 +514,99 @@ def evaluate_profit_protection(analysis: FullAssetAnalysis) -> List[ProtectionEv
             conn.close()
 
     return events
+
+
+def clear_signal_history() -> None:
+    """Очищает закрытую статистику сделок (по кнопке сброса)."""
+    init_db()
+    with _DB_LOCK:
+        conn = sqlite3.connect(DB_PATH)
+        try:
+            conn.execute("DELETE FROM signal_history WHERE final_status != 'OPEN'")
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def format_statistics_html(tz_offset_hours: int = 3) -> str:
+    """Формирует полную статистику всех закрытых сделок (плюсы, минусы, Winrate, итог в R, последние 10 сделок)."""
+    import datetime
+
+    init_db()
+    with _DB_LOCK:
+        conn = sqlite3.connect(DB_PATH)
+        try:
+            rows = conn.execute(
+                """
+                SELECT asset, direction, entry_price, closed_price, final_status, created_ts, closed_ts, COALESCE(realized_r, 0.0)
+                FROM signal_history
+                WHERE final_status NOT IN ('OPEN', 'MANUAL_CLOSE')
+                ORDER BY COALESCE(closed_ts, created_ts) DESC
+                """
+            ).fetchall()
+            open_cnt = conn.execute("SELECT COUNT(*) FROM active_trades").fetchone()[0]
+        finally:
+            conn.close()
+
+    if not rows:
+        return (
+            "📊 <b>СТАТИСТИКА СДЕЛОК БОТА (NEoWave + Neely River)</b>\n"
+            "━━━━━━━━━━━━━━━━━━━━\n"
+            f"<i>Закрытых сделок пока нет (в работе сейчас: {open_cnt}).</i>\n\n"
+            "Как только первая сделка закроется по TP1/БУ, TP2, TP3, досрочному выходу или стоп-лоссу, "
+            "здесь автоматически появятся все плюсы, минусы, Winrate и общий итог в R!"
+        )
+
+    wins = [r for r in rows if float(r[7]) > 0]
+    losses = [r for r in rows if float(r[7]) <= 0]
+    total_r = sum(float(r[7]) for r in rows)
+    wr = (100.0 * len(wins) / len(rows)) if rows else 0.0
+
+    def _asset_line(code: str, title: str) -> str:
+        sub = [r for r in rows if r[0] == code]
+        if not sub:
+            return f"  • {title}: пока нет закрытых"
+        w = sum(1 for r in sub if float(r[7]) > 0)
+        l = len(sub) - w
+        sr = sum(float(r[7]) for r in sub)
+        swr = 100.0 * w / len(sub)
+        return f"  • {title}: <b>{w}+ / {l}−</b> (WR {swr:.0f}%, <b>{sr:+.2f}R</b>)"
+
+    st_labels = {
+        "TP3_WIN": "🏆 TP3",
+        "TRAILED_PROFIT": "✅ TP1+TP2",
+        "BREAKEVEN_AFTER_TP1": "🛡 TP1+БУ",
+        "STOP_LOSS": "🛑 Стоп",
+        "EARLY_EXIT_PROTECTION": "⚠️ Досрочный",
+        "REVERSED": "🔄 Разворот",
+    }
+    tz = datetime.timezone(datetime.timedelta(hours=tz_offset_hours))
+    recent_lines = []
+    for asset, d, ep, cp, st, cts, clts, rr in rows[:10]:
+        dt_str = datetime.datetime.fromtimestamp(float(clts or cts), tz).strftime("%d.%m %H:%M")
+        icon = "🟢" if float(rr) > 0 else "🔴"
+        sym = "XAU" if asset == "XAUUSD" else "BTC"
+        d_str = "L" if int(d) == 1 else "S"
+        st_ru = st_labels.get(st, st)
+        cp_s = _fmt_p(asset, float(cp)) if cp is not None else "—"
+        recent_lines.append(
+            f"  {icon} <code>{dt_str}</code> {sym} {d_str} ({_fmt_p(asset, float(ep))}→{cp_s}) · <b>{float(rr):+.2f}R</b> <i>{st_ru}</i>"
+        )
+
+    return (
+        "📊 <b>СТАТИСТИКА СДЕЛОК (NEoWave + Neely River)</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━\n"
+        f"📈 <b>Всего закрыто:</b> <code>{len(rows)}</code>  (в работе: {open_cnt})\n"
+        f"✅ <b>Плюсов:</b> <code>{len(wins)}</code>  |  🛑 <b>Минусов:</b> <code>{len(losses)}</code>\n"
+        f"🎯 <b>Winrate:</b> <b>{wr:.1f}%</b>  |  💰 <b>Итог:</b> <b>{total_r:+.2f}R</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━\n"
+        "<b>По инструментам:</b>\n"
+        f"{_asset_line('XAUUSD', '🥇 Золото')}\n"
+        f"{_asset_line('BTCUSDT', '₿ Биткоин')}\n"
+        "━━━━━━━━━━━━━━━━━━━━\n"
+        "<b>Последние закрытые сделки (до 10):</b>\n"
+        + "\n".join(recent_lines)
+    )
 
 
 # =====================================================================
