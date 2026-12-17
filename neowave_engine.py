@@ -636,7 +636,7 @@ def analyze_neowave(chart: WaveChart, tick_size: float = 0.01) -> NEoWaveReport:
         return NEoWaveReport(
             timeframe=chart.timeframe,
             monowave_count=len(monos),
-            psych_trend_dir=1,
+            psych_trend_dir=0,
             psych_trend_reason="Недостаточно данных для выделения моноволн",
             extended_wave_idx=0,
             predictability_phase="MIDDLE_REVERSE_LOGIC",
@@ -695,10 +695,11 @@ def analyze_neowave(chart: WaveChart, tick_size: float = 0.01) -> NEoWaveReport:
         inside_monos = [m for m in monos if m.start_unit >= last_swing.start_unit and m.direction != last_swing.direction]
         if inside_monos:
             max_pullback = max(m.abs_price for m in inside_monos)
+            dec = 1 if tick_size >= 1.0 else 2
             if last_swing.direction == 1:
-                fifth_rev_level = round(last_swing.end_price - max_pullback - tick_size, 2)
+                fifth_rev_level = round(last_swing.end_price - max_pullback - tick_size, dec)
             else:
-                fifth_rev_level = round(last_swing.end_price + max_pullback + tick_size, 2)
+                fifth_rev_level = round(last_swing.end_price + max_pullback + tick_size, dec)
 
     # Определение фазы предсказуемости и Rule of Reverse Logic
     # Если одновременно подходят >= 3 разнонаправленных сценария и нет Type 1 / Type 2 пробоя -> СРЕДИНА ПАТТЕРНА!

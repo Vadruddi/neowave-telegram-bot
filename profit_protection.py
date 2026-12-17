@@ -148,20 +148,15 @@ def get_active_trades(asset: Optional[str] = None) -> List[ActiveTradeRecord]:
 def can_open_new_signal(sig: TradeSignal, cooldown_sec: int = 2700) -> bool:
     """
     Не открывает новый сигнал по активу, если:
-    - Уже есть активная сделка в том же направлении по этому активу;
+    - По этому активу уже есть активная сделка (не переворачиваем и не удаляем её молча до честного TP/SL!);
     - Или аналогичный сигнал по этому активу уже отправлялся менее cooldown_sec (45 мин) назад.
     """
     init_db()
     with _DB_LOCK:
         conn = sqlite3.connect(DB_PATH)
         try:
-            existing = conn.execute(
-                "SELECT direction FROM active_trades WHERE asset = ?",
-                (sig.asset,),
-            ).fetchall()
-            for (d,) in existing:
-                if int(d) == sig.direction:
-                    return False
+            if conn.execute("SELECT 1 FROM active_trades WHERE asset = ? LIMIT 1", (sig.asset,)).fetchone():
+                return False
 
             recent = conn.execute(
                 "SELECT created_ts FROM signal_history WHERE asset = ? AND direction = ? ORDER BY created_ts DESC LIMIT 1",
@@ -335,7 +330,7 @@ def evaluate_price_alerts(analysis: FullAssetAnalysis) -> List[Tuple[int, str]]:
         try:
             for al in alerts:
                 recent_m1 = [
-                    b for b in (analysis.data.bars_m1[-3:] if analysis.data.bars_m1 else [])
+                    b for b in (analysis.data.bars_m1[-10:] if analysis.data.bars_m1 else [])
                     if b.timestamp >= int(al.created_ts)
                 ]
                 hi_probe = max([cur_p] + [b.high for b in recent_m1])
@@ -384,8 +379,8 @@ def evaluate_profit_protection(analysis: FullAssetAnalysis) -> List[ProtectionEv
                 risk_r = max(abs(tr.entry_price - tr.initial_stop), 1e-8)
                 cur_r = ((cur_p - tr.entry_price) * d) / risk_r
 
-                # Учитываем внутриминутные касания (High/Low последних M1-свечей ПОСЛЕ входа), чтобы не пропустить касание TP/SL между сканами
-                recent_m1 = [b for b in (analysis.data.bars_m1[-3:] if analysis.data.bars_m1 else []) if b.timestamp >= int(tr.created_ts)]
+                # Учитываем внутриминутные касания (High/Low последних 10 M1-свечей ПОСЛЕ входа), чтобы не пропустить касание TP/SL между сканами
+                recent_m1 = [b for b in (analysis.data.bars_m1[-10:] if analysis.data.bars_m1 else []) if b.timestamp >= int(tr.created_ts)]
                 hi_probe = max([cur_p] + [b.high for b in recent_m1])
                 lo_probe = min([cur_p] + [b.low for b in recent_m1])
 
@@ -447,6 +442,7 @@ def evaluate_profit_protection(analysis: FullAssetAnalysis) -> List[ProtectionEv
                 # 3. ПРОВЕРКА ДОСТИЖЕНИЯ TP2 (фиксация второй 1/3 + стоп на TP1)
                 tp2_hit = (d == 1 and hi_probe >= tr.tp2) or (d == -1 and lo_probe <= tr.tp2)
                 if tp2_hit and tr.status in ("OPEN", "TP1_BE"):
+                    part_txt = "две трети (<b>2/3</b> — TP1 и TP2 пройдены разом)" if tr.status == "OPEN" else "вторую <b>1/3</b> объёма"
                     conn.execute(
                         "UPDATE active_trades SET status = 'TP2_LOCKED', current_stop = ? WHERE signal_id = ?",
                         (tr.tp1, tr.signal_id),
@@ -455,7 +451,7 @@ def evaluate_profit_protection(analysis: FullAssetAnalysis) -> List[ProtectionEv
                         f"💰 <b>ЦЕЛЬ TP2 ВЗЯТА ({cur_r:+.1f}R) — {html.escape(tr.display_name)}</b>\n\n"
                         f"• Текущая цена: <code>{_fmt_p(asset, cur_p)}</code> (уровень TP2: <code>{_fmt_p(asset, tr.tp2)}</code>)\n"
                         f"• <b>Действие Profit Protection:</b>\n"
-                        f"  1) Закройте вторую <b>1/3</b> объёма в прибыль.\n"
+                        f"  1) Закройте {part_txt} в прибыль.\n"
                         f"  2) Перенесите стоп-лосс оставшейся 1/3 в плюс на уровень TP1: <code>{_fmt_p(asset, tr.tp1)}</code>.\n"
                         f"  3) Ждём финальную цель TP3: <code>{_fmt_p(asset, tr.tp3)}</code>."
                     )
@@ -479,36 +475,7 @@ def evaluate_profit_protection(analysis: FullAssetAnalysis) -> List[ProtectionEv
                     )
                     events.append(ProtectionEvent(tr.signal_id, asset, "TP1_BE", msg))
                     continue
-
-                # 5. ПРАВИЛО «LOSING LIKE A WINNER» (досрочный выход на ЗАКРЫТИИ 15-минутной свечи при сломе потока)
-                age_min = (time.time() - tr.created_ts) / 60.0
-                if (
-                    tr.status == "OPEN"
-                    and age_min >= 30.0
-                    and last_closed_bar.timestamp > tr.last_bar_checked_ts
-                ):
-                    conn.execute(
-                        "UPDATE active_trades SET last_bar_checked_ts = ? WHERE signal_id = ?",
-                        (last_closed_bar.timestamp, tr.signal_id),
-                    )
-                    flow_broken = (
-                        analysis.nrt_m15.motion_line_dir == -d
-                        and analysis.nrt_h1.motion_line_dir == -d
-                        and cur_r < -0.35
-                    )
-                    if flow_broken:
-                        conn.execute("DELETE FROM active_trades WHERE signal_id = ?", (tr.signal_id,))
-                        conn.execute(
-                            "UPDATE signal_history SET closed_price = ?, final_status = 'EARLY_EXIT_PROTECTION', closed_ts = ?, realized_r = ? WHERE signal_id = ?",
-                            (cur_p, time.time(), round(cur_r, 2), tr.signal_id),
-                        )
-                        msg = (
-                            f"⚠️ <b>PROFIT PROTECTION: ДОСРОЧНЫЙ ВЫХОД — {html.escape(tr.display_name)}</b>\n\n"
-                            f"• По закрытию 15-минутной свечи и M15, и H1 линия контроля MotionLine развернулись против вашей позиции ({'LONG' if d == 1 else 'SHORT'}).\n"
-                            f"• Текущая цена: <code>{_fmt_p(asset, cur_p)}</code> (результат <b>{cur_r:+.2f}R</b> вместо полного стопа -1.0R).\n"
-                            f"• <b>Рекомендация Нили («проигрывать как победитель»):</b> закройте позицию вручную, не дожидаясь дальнего стопа <code>{_fmt_p(asset, tr.current_stop)}</code>."
-                        )
-                        events.append(ProtectionEvent(tr.signal_id, asset, "EARLY_EXIT", msg))
+                # (Авто-выход EARLY_EXIT_PROTECTION отключён: по 30-дн. тесту он резал живые откаты перед TP, отнимая +14.6R!)
             conn.commit()
         finally:
             conn.close()

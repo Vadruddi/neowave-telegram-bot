@@ -311,14 +311,14 @@ class NEoWaveBotService:
             if cfg.get("quiet_mode_enabled", True)
             else "Круглосуточно 24/7"
         )
-        sens_txt = "Строгий (только сильные подтверждения)" if cfg.get("signal_sensitivity") == "strict" else "Стандарт Интрадей"
+        sens_txt = "Строгий (только чистая Река H1)" if cfg.get("signal_sensitivity") == "strict" else "Стандарт (Река H1 + M15 Type 1)"
         offset = float(cfg.get("gold_broker_offset_usd", 0.0))
 
         txt = (
             f"⚙️ <b>НАСТРОЙКИ БОТА (NEoWave + Neely River)</b>\n"
             f"━━━━━━━━━━━━━━━━━━━━\n"
-            f"🥇 <b>Депозит для Золота (MT5):</b> <code>${cfg['gold_deposit_usd']:,.0f}</code>\n"
-            f"₿ <b>Депозит для Биткоина (BingX):</b> <code>${cfg['btc_deposit_usd']:,.0f}</code>\n"
+            f"🥇 <b>Депозит для Золота (MT5):</b> <code>${cfg['gold_deposit_usd']:.0f}</code>\n"
+            f"₿ <b>Депозит для Биткоина (BingX):</b> <code>${cfg['btc_deposit_usd']:.0f}</code>\n"
             f"🛡 <b>Риск на сделку по Нили:</b> <code>{cfg['risk_percent']}%</code> <i>(в средней фазе авто-снижение вдвое)</i>\n"
             f"🕒 <b>Режим новых сигналов:</b> {q_txt}\n"
             f"🎚 <b>Фильтр входов:</b> {sens_txt}\n"
@@ -348,8 +348,8 @@ class NEoWaveBotService:
                     {"text": "🌙 24/7 Всегда", "callback_data": "hours:24_7"},
                 ],
                 [
-                    {"text": "⚖️ Режим: Стандарт", "callback_data": "sens:normal"},
-                    {"text": "💎 Режим: Строгий", "callback_data": "sens:strict"},
+                    {"text": "⚖️ Стандарт (Река+Type1)", "callback_data": "sens:normal"},
+                    {"text": "💎 Строгий (Чистая Река)", "callback_data": "sens:strict"},
                 ],
             ]
         }
@@ -569,10 +569,11 @@ class NEoWaveBotService:
                     "TP1_BE": "🛡 В БЕЗУБЫТКЕ (1/3 закрыта на TP1)",
                     "TP2_LOCKED": "💰 Стоп в плюсе на TP1 (2/3 уже закрыты)",
                 }
+                fp = (lambda v: f"{v:.2f}") if tr.asset == "XAUUSD" else (lambda v: f"{v:.1f}")
                 lines.append(
                     f"• <b>{html.escape(tr.display_name)}</b> — <b>{'LONG' if tr.direction == 1 else 'SHORT'}</b>\n"
-                    f"  Вход: <code>{tr.entry_price}</code> | Текущая: <code>{cur_p}</code> (<b>{cur_r:+.2f}R</b>)\n"
-                    f"  Текущий стоп: <code>{tr.current_stop}</code> | Цели: <code>{tr.tp1}</code> / <code>{tr.tp2}</code> / <code>{tr.tp3}</code>\n"
+                    f"  Вход: <code>{fp(tr.entry_price)}</code> | Текущая: <code>{fp(cur_p)}</code> (<b>{cur_r:+.2f}R</b>)\n"
+                    f"  Текущий стоп: <code>{fp(tr.current_stop)}</code> | Цели: <code>{fp(tr.tp1)}</code> / <code>{fp(tr.tp2)}</code> / <code>{fp(tr.tp3)}</code>\n"
                     f"  Статус: {st_map.get(tr.status, tr.status)}\n"
                 )
                 inline_btns.append([{"text": f"✖ Снять с ведения {tr.asset}", "callback_data": f"close:{tr.asset}"}])

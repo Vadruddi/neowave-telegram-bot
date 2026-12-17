@@ -146,10 +146,9 @@ def fetch_btc_data() -> MultiTimeframeData:
 
     # Фирменный таймфрейм Гленна Нили для 24-часовых рынков: 288 минут = 17 280 секунд (1/5 суток)
     # Собираем из 15-минутных и часовых баров для максимальной глубины истории
-    combined_for_288: Dict[int, Bar] = {}
-    for b in aggregate_bars(h1, 17280):
-        combined_for_288[b.timestamp] = b
-    for b in aggregate_bars(m15, 17280):
+    combined_for_288: Dict[int, Bar] = {b.timestamp: b for b in aggregate_bars(h1, 17280)}
+    m15_288 = aggregate_bars(m15, 17280)
+    for b in m15_288[1:]:
         combined_for_288[b.timestamp] = b
     bars_288m = [combined_for_288[k] for k in sorted(combined_for_288.keys())]
 
@@ -430,10 +429,9 @@ def fetch_gold_data() -> MultiTimeframeData:
         m5 = _shift_bars(m5, delta)
         m1 = _shift_bars(m1, delta)
 
-    combined_for_288: Dict[int, Bar] = {}
-    for b in aggregate_bars(h1, 17280):
-        combined_for_288[b.timestamp] = b
-    for b in aggregate_bars(m15, 17280):
+    combined_for_288: Dict[int, Bar] = {b.timestamp: b for b in aggregate_bars(h1, 17280)}
+    m15_288 = aggregate_bars(m15, 17280)
+    for b in m15_288[1:]:
         combined_for_288[b.timestamp] = b
     bars_288m = [combined_for_288[k] for k in sorted(combined_for_288.keys())]
 
