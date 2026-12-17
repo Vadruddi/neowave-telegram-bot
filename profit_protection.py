@@ -51,6 +51,18 @@ class ProtectionEvent:
     message_html: str
 
 
+@dataclass
+class PriceAlertRecord:
+    alert_id: int
+    chat_id: int
+    asset: str
+    display_name: str
+    target_price: float
+    condition: str              # "ABOVE" или "BELOW"
+    created_price: float
+    created_ts: float
+
+
 _DB_LOCK = threading.RLock()
 
 
@@ -89,6 +101,20 @@ def init_db() -> None:
                     final_status TEXT NOT NULL,
                     created_ts REAL NOT NULL,
                     closed_ts REAL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS price_alerts (
+                    alert_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    chat_id INTEGER NOT NULL,
+                    asset TEXT NOT NULL,
+                    display_name TEXT NOT NULL,
+                    target_price REAL NOT NULL,
+                    condition TEXT NOT NULL,
+                    created_price REAL NOT NULL,
+                    created_ts REAL NOT NULL
                 )
                 """
             )
@@ -213,6 +239,110 @@ def close_active_trade_manually(asset: str) -> bool:
 
 def _fmt_p(asset: str, p: float) -> str:
     return f"{p:,.2f}" if asset == "XAUUSD" else f"{p:,.1f}"
+
+
+def add_price_alert(
+    chat_id: int,
+    asset: str,
+    display_name: str,
+    target_price: float,
+    current_price: float,
+) -> PriceAlertRecord:
+    """Создаёт одноразовый ценовой алерт. Направление (ABOVE/BELOW) определяется автоматически от текущей цены."""
+    init_db()
+    condition = "ABOVE" if target_price >= current_price else "BELOW"
+    now_ts = time.time()
+    with _DB_LOCK:
+        conn = sqlite3.connect(DB_PATH)
+        try:
+            cur = conn.execute(
+                """
+                INSERT INTO price_alerts (chat_id, asset, display_name, target_price, condition, created_price, created_ts)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (int(chat_id), asset, display_name, float(target_price), condition, float(current_price), now_ts),
+            )
+            conn.commit()
+            aid = int(cur.lastrowid)
+            return PriceAlertRecord(aid, int(chat_id), asset, display_name, float(target_price), condition, float(current_price), now_ts)
+        finally:
+            conn.close()
+
+
+def get_price_alerts(chat_id: Optional[int] = None, asset: Optional[str] = None) -> List[PriceAlertRecord]:
+    init_db()
+    with _DB_LOCK:
+        conn = sqlite3.connect(DB_PATH)
+        try:
+            clauses = []
+            params: List[object] = []
+            if chat_id is not None:
+                clauses.append("chat_id = ?")
+                params.append(int(chat_id))
+            if asset is not None:
+                clauses.append("asset = ?")
+                params.append(asset)
+            where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+            rows = conn.execute(f"SELECT * FROM price_alerts {where} ORDER BY alert_id ASC", tuple(params)).fetchall()
+            return [PriceAlertRecord(*r) for r in rows]
+        finally:
+            conn.close()
+
+
+def delete_price_alert(alert_id: int) -> bool:
+    init_db()
+    with _DB_LOCK:
+        conn = sqlite3.connect(DB_PATH)
+        try:
+            cur = conn.execute("DELETE FROM price_alerts WHERE alert_id = ?", (int(alert_id),))
+            conn.commit()
+            return cur.rowcount > 0
+        finally:
+            conn.close()
+
+
+def evaluate_price_alerts(analysis: FullAssetAnalysis) -> List[Tuple[int, str]]:
+    """
+    Проверяет все активные ценовые алерты по данному активу (с учётом внутриминутных M1-шпилей).
+    Сработавший алерт АВТОМАТИЧЕСКИ УДАЛЯЕТСЯ и возвращается в виде [(chat_id, message_html), ...].
+    """
+    alerts = get_price_alerts(asset=analysis.data.asset)
+    if not alerts:
+        return []
+
+    cur_p = analysis.data.last_price
+    asset = analysis.data.asset
+    triggered: List[Tuple[int, str]] = []
+
+    with _DB_LOCK:
+        conn = sqlite3.connect(DB_PATH)
+        try:
+            for al in alerts:
+                recent_m1 = [
+                    b for b in (analysis.data.bars_m1[-3:] if analysis.data.bars_m1 else [])
+                    if b.timestamp >= int(al.created_ts)
+                ]
+                hi_probe = max([cur_p] + [b.high for b in recent_m1])
+                lo_probe = min([cur_p] + [b.low for b in recent_m1])
+
+                hit = (al.condition == "ABOVE" and hi_probe >= al.target_price) or (
+                    al.condition == "BELOW" and lo_probe <= al.target_price
+                )
+                if hit:
+                    conn.execute("DELETE FROM price_alerts WHERE alert_id = ?", (al.alert_id,))
+                    dir_txt = "📈 цена поднялась до уровня" if al.condition == "ABOVE" else "📉 цена опустилась до уровня"
+                    msg = (
+                        f"🔔 <b>АЛЕРТ СРАБОТАЛ — {html.escape(al.display_name)}!</b>\n\n"
+                        f"• Целевой уровень: <code>{_fmt_p(asset, al.target_price)}</code> <i>({dir_txt})</i>\n"
+                        f"• Текущая цена: <code>{_fmt_p(asset, cur_p)}</code>\n"
+                        f"• <i>Алерт сработал 1 раз и автоматически удалён.</i>"
+                    )
+                    triggered.append((al.chat_id, msg))
+            conn.commit()
+        finally:
+            conn.close()
+
+    return triggered
 
 
 def evaluate_profit_protection(analysis: FullAssetAnalysis) -> List[ProtectionEvent]:
