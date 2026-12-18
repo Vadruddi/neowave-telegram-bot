@@ -530,13 +530,13 @@ def _round_price(asset: str, p: float) -> float:
     return round(p, 2) if asset in ("XAUUSD", "ETHUSDT") else round(p, 1)
 
 
-def analyze_asset_full(data: MultiTimeframeData) -> FullAssetAnalysis:
+def analyze_asset_full(data: MultiTimeframeData, btc_top_down_dir: Optional[int] = None) -> FullAssetAnalysis:
     cfg = load_settings()
     tick = 0.05 if data.asset == "XAUUSD" else (0.1 if data.asset == "ETHUSDT" else 1.0)
 
-    # Шаг 2-3 Нили: Строим истинные хронологические Wave Charts на связке масштабов 1:5
+    # Шаг 2-3: Строим истинные хронологические Wave Charts на связке масштабов 1:5
     chart_d1 = build_wave_chart(data.bars_d1, "D1 (Дневной)", 86400, sub_bars=data.bars_h1, target_monowaves=34)
-    chart_288m = build_wave_chart(data.bars_288m, "288m (1/5 дня Нили)", 17280, sub_bars=data.bars_m15, target_monowaves=38)
+    chart_288m = build_wave_chart(data.bars_288m, "288m (1/5 суток)", 17280, sub_bars=data.bars_m15, target_monowaves=38)
     chart_h1 = build_wave_chart(data.bars_h1, "H1 (Часовой)", 3600, sub_bars=data.bars_m5, target_monowaves=44)
     chart_m15 = build_wave_chart(data.bars_m15, "M15 (15-мин Интрадей)", 900, sub_bars=data.bars_m1, target_monowaves=44)
 
@@ -589,14 +589,14 @@ def analyze_asset_full(data: MultiTimeframeData) -> FullAssetAnalysis:
     m15_last_mono = chart_m15.monowaves[-1] if chart_m15.monowaves else None
     strict_mode = cfg.get("signal_sensitivity") == "strict"
 
-    # 1) Высокоточный пробойный сигнал M15 NEoWave Type 1 (активен в режиме Стандарт; в Строгом — только чистая Река H1)
+    # 1) Высокоточный пробойный сигнал M15 Type 1 (активен в режиме Стандарт; в Строгом — только чистая Река H1)
     if not strict_mode and neo_m15.type1_confirmed_dir != 0 and nrt_m15.motion_line_dir == neo_m15.type1_confirmed_dir:
         candidate_dir = neo_m15.type1_confirmed_dir
         score += 48.0
-        setup_title = "NEoWave Подтверждение Type 1 + Смена контроля NRT"
+        setup_title = "Волновое подтверждение Type 1 + Смена контроля"
         reasons.append(neo_m15.type1_note)
 
-    # 2) Главный поток Нили: Река H1 (Bargain Hunters 33-66% откат и Ускорение потока за Горизонтом событий)
+    # 2) Главный поток: Река H1 (Bargain Hunters 33-66% откат и Ускорение потока за Горизонтом событий)
     if candidate_dir == 0 and river_h1.environment in ("RIVER_UP", "RIVER_DOWN"):
         r_dir = 1 if river_h1.environment == "RIVER_UP" else -1
         in_good_zone = (r_dir == 1 and 18.0 <= river_h1.position_in_river_pct <= 58.0) or (
@@ -607,18 +607,31 @@ def analyze_asset_full(data: MultiTimeframeData) -> FullAssetAnalysis:
             if nrt_h1.dominant_group_code == "BARGAIN_HUNTERS" or (25.0 <= nrt_m15.pullback_retracement_pct <= 72.0):
                 candidate_dir = r_dir
                 score += 44.0
-                setup_title = "Neely River: Вход с Bargain Hunters (откат 33–66% по течению реки)"
+                setup_title = "Поток Реки: Вход с Bargain Hunters (откат 33–66% по течению)"
                 reasons.append(f"H1 в режиме «{river_h1.environment_ru}», цена оттолкнулась в зоне {river_h1.position_in_river_pct:.0f}% русла.")
             elif 25.0 < river_h1.position_in_river_pct < 75.0 and river_m15.river_speed_pct >= 110.0:
                 candidate_dir = r_dir
                 score += 42.0
-                setup_title = "Neely River: Прорыв за Горизонт событий (25%) в зоне ускорения"
+                setup_title = "Поток Реки: Прорыв за Горизонт событий (25%) в зоне ускорения"
                 reasons.append(
                     f"Выход в середину реки с ускорением потока (River Speed {river_m15.river_speed_pct:.0f}% от нормы) под контролем Трендовиков."
                 )
 
     # Строгий запрет входа ПРОТИВ цвета старшего Top-Down кружочка (🟢 только LONG, 🔴 только SHORT, 🟡 можно в обе стороны)
     if candidate_dir != 0 and td_dir != 0 and candidate_dir == -td_dir:
+        candidate_dir = 0
+
+    # Запрет входа по Эфиру ПРОТИВ старшего Top-Down Вектора Биткоина (BTC на ETH не смотрит!)
+    btc_blocked_note = ""
+    if (
+        data.asset == "ETHUSDT"
+        and candidate_dir != 0
+        and btc_top_down_dir is not None
+        and btc_top_down_dir != 0
+        and candidate_dir == -btc_top_down_dir
+    ):
+        btc_lbl = "🟢 БЫЧИЙ" if btc_top_down_dir == 1 else "🔴 МЕДВЕЖИЙ"
+        btc_blocked_note = f"Вход по Эфиру заблокирован встречным Top-Down Вектором BTC ({btc_lbl}). "
         candidate_dir = 0
 
     # Дополнительные баллы подтверждения от Top-Down NEoWave, Type 2, паттернов и MOAT
@@ -754,29 +767,29 @@ def analyze_asset_full(data: MultiTimeframeData) -> FullAssetAnalysis:
         _fp = (lambda p: f"{p:.2f}") if data.asset in ("XAUUSD", "ETHUSDT") else (lambda p: f"{p:.1f}")
         if river_h1.environment == "LAKE":
             watch_hint = (
-                f"Рынок на H1 в фазе «Озеро» (боковой баланс, позиция {river_h1.position_in_river_pct:.0f}% канала). "
-                f"Ждём выхода из баланса ({_fp(river_h1.south_bank)} – {_fp(river_h1.north_bank)}) или чёткого M15 NEoWave Type 1."
+                f"{btc_blocked_note}Рынок на H1 в фазе «Озеро» (боковой баланс, позиция {river_h1.position_in_river_pct:.0f}% канала). "
+                f"Ждём выхода из баланса ({_fp(river_h1.south_bank)} – {_fp(river_h1.north_bank)}) или чёткого M15 Type 1."
             )
         elif river_h1.environment == "RIVER_UP":
             if river_h1.position_in_river_pct > 58.0:
                 watch_hint = (
-                    f"На H1 восходящая Река, цена уже высоко у Северного берега ({river_h1.position_in_river_pct:.0f}% русла, MOAT {moat.oscillator:.0f}/100) — "
+                    f"{btc_blocked_note}На H1 восходящая Река, цена уже высоко у Северного берега ({river_h1.position_in_river_pct:.0f}% русла, MOAT {moat.oscillator:.0f}/100) — "
                     f"покупать на хаях рискованно. Ждём замедленного отката в зону {_fp(river_h1.lower_horizon)}–{_fp(river_h1.center_line)} и разворота M15 вверх."
                 )
             else:
                 watch_hint = (
-                    f"На H1 восходящая Река, цена уже в зоне отката ({river_h1.position_in_river_pct:.0f}% русла). "
+                    f"{btc_blocked_note}На H1 восходящая Река, цена уже в зоне отката ({river_h1.position_in_river_pct:.0f}% русла). "
                     f"Ждём разворота M15 вверх и пробоя свинг-контроля {_fp(nrt_m15.motion_stop_price)} для входа в LONG с коротким стопом."
                 )
         else:
             if river_h1.position_in_river_pct < 42.0:
                 watch_hint = (
-                    f"На H1 нисходящая Река, цена уже низко у Южного берега ({river_h1.position_in_river_pct:.0f}% русла) — "
+                    f"{btc_blocked_note}На H1 нисходящая Река, цена уже низко у Южного берега ({river_h1.position_in_river_pct:.0f}% русла) — "
                     f"продавать на низах рискованно. Ждём отскока 33–66% в зону {_fp(river_h1.center_line)}–{_fp(river_h1.upper_horizon)}."
                 )
             else:
                 watch_hint = (
-                    f"На H1 нисходящая Река, цена поднялась к верхней зоне сопротивления ({river_h1.position_in_river_pct:.0f}% русла). "
+                    f"{btc_blocked_note}На H1 нисходящая Река, цена поднялась к верхней зоне сопротивления ({river_h1.position_in_river_pct:.0f}% русла). "
                     f"Ждём разворота M15 вниз (пробоя контроля ML {_fp(nrt_m15.motion_stop_price)}) для SHORT, либо закрепления выше берега для смены тренда."
                 )
 

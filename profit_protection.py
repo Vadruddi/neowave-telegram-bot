@@ -391,8 +391,8 @@ def evaluate_profit_protection(analysis: FullAssetAnalysis) -> List[ProtectionEv
                         msg = (
                             f"🛑 <b>СТОП-ЛОСС СРАБОТАЛ — {html.escape(tr.display_name)}</b>\n\n"
                             f"• Направление: <b>{'LONG' if d == 1 else 'SHORT'}</b>\n"
-                            f"• Вход: <code>{_fmt_p(asset, tr.entry_price)}</code>  →  Выход по стопу NRT: <code>{_fmt_p(asset, tr.current_stop)}</code>\n"
-                            f"• Результат: <b>-1.0R</b> (плановый контролируемый риск Нили — капитал защищён от глубокой просадки)."
+                            f"• Вход: <code>{_fmt_p(asset, tr.entry_price)}</code>  →  Выход по стопу: <code>{_fmt_p(asset, tr.current_stop)}</code>\n"
+                            f"• Результат: <b>-1.0R</b> (плановый контролируемый риск — капитал защищён от глубокой просадки)."
                         )
                         final_st = "STOP_LOSS"
                         realized_r = -1.0
@@ -400,7 +400,7 @@ def evaluate_profit_protection(analysis: FullAssetAnalysis) -> List[ProtectionEv
                         msg = (
                             f"🛡 <b>ВЫХОД ПО БЕЗУБЫТКУ — {html.escape(tr.display_name)}</b>\n\n"
                             f"• Остаток позиции (2/3) закрыт в точке безубытка <code>{_fmt_p(asset, tr.current_stop)}</code>.\n"
-                            f"• Сделка завершена <b>В ПЛЮСЕ</b> за счёт ранее зафиксированной 1/3 на TP1 (правило Нили «Return OF capital»)."
+                            f"• Сделка завершена <b>В ПЛЮСЕ</b> за счёт ранее зафиксированной 1/3 на TP1 (правило «Return OF capital»)."
                         )
                         final_st = "BREAKEVEN_AFTER_TP1"
                         realized_r = 0.42
@@ -428,7 +428,7 @@ def evaluate_profit_protection(analysis: FullAssetAnalysis) -> List[ProtectionEv
                         f"🏆 <b>ЦЕЛЬ TP3 ДОСТИГНУТА ({cur_r:+.1f}R) — {html.escape(tr.display_name)}!</b>\n\n"
                         f"• Направление: <b>{'LONG' if d == 1 else 'SHORT'}</b> (вход <code>{_fmt_p(asset, tr.entry_price)}</code>)\n"
                         f"• Текущая цена: <code>{_fmt_p(asset, cur_p)}</code> (цель TP3: <code>{_fmt_p(asset, tr.tp3)}</code>)\n"
-                        f"• <b>Действие по Нили:</b> зафиксируйте финальную 1/3 позиции (или оставьте символический остаток под стоп на TP2 <code>{_fmt_p(asset, tr.tp2)}</code>, пока часовая Река ускоряется)."
+                        f"• <b>Действие:</b> зафиксируйте финальную 1/3 позиции (или оставьте символический остаток под стоп на TP2 <code>{_fmt_p(asset, tr.tp2)}</code>, пока часовая Река ускоряется)."
                     )
                     tp3_r = round((1.25 + 2.20 + abs(tr.tp3 - tr.entry_price) / risk_r) / 3.0, 2)
                     conn.execute("DELETE FROM active_trades WHERE signal_id = ?", (tr.signal_id,))
@@ -468,7 +468,7 @@ def evaluate_profit_protection(analysis: FullAssetAnalysis) -> List[ProtectionEv
                     msg = (
                         f"🛡 <b>ЗАЩИТА КАПИТАЛА (TP1 / Безубыток) — {html.escape(tr.display_name)}</b>\n\n"
                         f"• Цена достигла первого рубежа <code>{_fmt_p(asset, cur_p)}</code> (TP1: <code>{_fmt_p(asset, tr.tp1)}</code>, <b>{cur_r:+.2f}R</b>).\n"
-                        f"• <b>Действие по канону Neely River («свести риск к нулю»):</b>\n"
+                        f"• <b>Действие («свести риск к нулю»):</b>\n"
                         f"  1) Зафиксируйте первую <b>1/3</b> позиции.\n"
                         f"  2) Немедленно переведите стоп-лосс на цену входа: <code>{_fmt_p(asset, tr.entry_price)}</code>.\n"
                         f"  3) Теперь риск по сделке = <b>0$</b>, даём прибыли расти к TP2 (<code>{_fmt_p(asset, tr.tp2)}</code>) и TP3 (<code>{_fmt_p(asset, tr.tp3)}</code>)!"
@@ -517,7 +517,7 @@ def format_statistics_html(tz_offset_hours: int = 3) -> str:
 
     if not rows:
         return (
-            "📊 <b>СТАТИСТИКА СДЕЛОК БОТА (NEoWave + Neely River)</b>\n"
+            "📊 <b>СТАТИСТИКА СДЕЛОК БОТА</b>\n"
             "━━━━━━━━━━━━━━━━━━━━\n"
             f"<i>Закрытых сделок пока нет (в работе сейчас: {open_cnt}).</i>\n\n"
             "Как только первая сделка закроется по TP1/БУ, TP2, TP3, досрочному выходу или стоп-лоссу, "
@@ -561,7 +561,7 @@ def format_statistics_html(tz_offset_hours: int = 3) -> str:
         )
 
     return (
-        "📊 <b>СТАТИСТИКА СДЕЛОК (NEoWave + Neely River)</b>\n"
+        "📊 <b>СТАТИСТИКА СДЕЛОК</b>\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
         f"📈 <b>Всего закрыто:</b> <code>{len(rows)}</code>  (в работе: {open_cnt})\n"
         f"✅ <b>Плюсов:</b> <code>{len(wins)}</code>  |  🛑 <b>Минусов:</b> <code>{len(losses)}</code>\n"
@@ -606,18 +606,18 @@ def format_signal_message_html(sig: TradeSignal, analysis: FullAssetAnalysis) ->
         f"<i>{html.escape(sig.setup_title_ru)}</i>\n"
         f"━━━━━━━━━━━━━━━━━━━━\n"
         f"🎯 <b>Цена входа:</b> <code>{_fmt_p(asset, sig.entry_price)}</code>\n"
-        f"🛑 <b>Объективный Стоп NRT:</b> <code>{_fmt_p(asset, sig.stop_loss)}</code>\n"
+        f"🛑 <b>Объективный Стоп:</b> <code>{_fmt_p(asset, sig.stop_loss)}</code>\n"
         f"🛡 <b>TP1 (1/3 + Стоп в БУ):</b> <code>{_fmt_p(asset, sig.tp1)}</code>\n"
         f"💰 <b>TP2 (1/3 + Стоп на TP1):</b> <code>{_fmt_p(asset, sig.tp2)}</code>\n"
         f"🏆 <b>TP3 (Финальная 1/3):</b> <code>{_fmt_p(asset, sig.tp3)}</code>  <i>(R:R = {sig.rr_ratio}:1)</i>\n"
         f"━━━━━━━━━━━━━━━━━━━━\n"
         f"{pos_header}\n"
         f"<code>{html.escape(sig.position_size_label)}</code>\n\n"
-        f"🧠 <b>Логика NEoWave + Neely River ({sig.confidence_score:.0f}/100):</b>\n"
+        f"🧠 <b>Логика входа ({sig.confidence_score:.0f}/100):</b>\n"
         f"{reasons_block}\n\n"
         f"🌊 <b>Кто у руля (H1):</b> {html.escape(analysis.nrt_h1.dominant_group_ru)}\n"
         f"📊 <b>Индекс MOAT:</b> {html.escape(analysis.moat.state_ru)}\n"
-        f"⚡ <b>ICT Свипы (доп. инфо):</b> {html.escape(sweep_note)}"
+        f"⚡ <b>Свипы ликвидности (доп. инфо):</b> {html.escape(sweep_note)}"
     )
 
 
@@ -657,15 +657,15 @@ def format_full_digest_html(analysis: FullAssetAnalysis) -> str:
         f"💵 <b>Текущая цена:</b> <code>{_fmt_p(asset, d.last_price)}</code>  <i>({html.escape(d.source_label)})</i>\n"
         f"🧭 <b>Top-Down Вектор:</b> <b>{bias_icon}</b>\n"
         f"━━━━━━━━━━━━━━━━━━━━\n"
-        f"📐 <b>Иерархия волновых графиков NEoWave (1:5):</b>\n"
+        f"📐 <b>Иерархия волновых графиков (1:5):</b>\n"
         f"  • <b>D1 (День):</b> {_pat_line(analysis.neo_d1)}\n"
-        f"  • <b>288m (1/5 суток Нили):</b> {_pat_line(analysis.neo_288m)}\n"
+        f"  • <b>288m (1/5 суток):</b> {_pat_line(analysis.neo_288m)}\n"
         f"  • <b>H1 (Час):</b> {_pat_line(analysis.neo_h1)}\n"
         f"  • <b>M15 (Вход):</b> {_pat_line(analysis.neo_m15)}\n"
         f"  • <b>Фаза ясности H1:</b> {html.escape(analysis.neo_h1.phase_label_ru)}\n"
         f"{fifth_line}"
         f"━━━━━━━━━━━━━━━━━━━━\n"
-        f"🌊 <b>Поток Neely River (H1 Контролирующий):</b>\n"
+        f"🌊 <b>Поток Реки (H1 Контролирующий):</b>\n"
         f"  • <b>Среда:</b> {html.escape(rv.environment_ru)} (Speed <b>{rv.river_speed_pct:.0f}%</b>)\n"
         f"  • <b>Положение в русле:</b> <b>{rv.position_in_river_pct:.0f}%</b> — {html.escape(rv.zone_ru)}\n"
         f"  • <b>Берега H1:</b> Юг <code>{_fmt_p(asset, rv.south_bank)}</code> | Центр <code>{_fmt_p(asset, rv.center_line)}</code> | Север <code>{_fmt_p(asset, rv.north_bank)}</code>\n"
@@ -674,7 +674,7 @@ def format_full_digest_html(analysis: FullAssetAnalysis) -> str:
         f"🧲 <b>Зоны ордеров M.O.A.T.:</b> {html.escape(analysis.moat.state_ru)}\n"
         f"  • Поддержка: {sup_txt}\n"
         f"  • Сопротивление: {res_txt}\n"
-        f"⚡ <b>ICT Свипы (D1/288m/H1/M15):</b> {html.escape(analysis.ict_sweeps_summary_ru or 'нет активного свипа')}\n\n"
+        f"⚡ <b>Свипы ликвидности (D1/288m/H1/M15):</b> {html.escape(analysis.ict_sweeps_summary_ru or 'нет активного свипа')}\n\n"
         f"🎯 <b>Торговый план сейчас:</b>\n"
         f"{html.escape(analysis.watch_hint_ru)}"
     )

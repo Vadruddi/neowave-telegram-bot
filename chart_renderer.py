@@ -97,7 +97,7 @@ def render_analysis_chart(
     bias_color = (46, 213, 115) if analysis.top_down_bias_dir == 1 else (
         (255, 92, 92) if analysis.top_down_bias_dir == -1 else (245, 195, 68)
     )
-    draw.text((24, 16), f"{analysis.data.display_name}  •  NEoWave Chart ({chart.timeframe})", font=f_title, fill=(242, 246, 252))
+    draw.text((24, 16), f"{analysis.data.display_name}  •  Wave Chart ({chart.timeframe})", font=f_title, fill=(242, 246, 252))
     draw.text(
         (24, 50),
         f"Цена: {_fmt_p(asset, cur_price)}   |   Источник: {analysis.data.source_label}   |   Моноволн в окне: {len(chart.monowaves)} (шкала Base-2 Log)",
@@ -113,7 +113,7 @@ def render_analysis_chart(
     if len(pat_txt) > 52:
         pat_txt = pat_txt[:51] + "…"
     grp_short = nrt.dominant_group_ru.split("(")[0].strip()
-    status_line = f"NEoWave: {pat_txt}  |  NRT: {grp_short} (Speed {nrt.river.river_speed_pct:.0f}%)"
+    status_line = f"Волны: {pat_txt}  |  Поток: {grp_short} (Speed {nrt.river.river_speed_pct:.0f}%)"
     if len(status_line) > 96:
         status_line = status_line[:95] + "…"
     draw.text(
@@ -338,8 +338,8 @@ def render_analysis_chart(
     f_leg = _load_font(12, bold=False)
     draw.text(
         (left_x, bot_y + 18),
-        "Голубая линия: моноволны High/Low (NEoWave)  |  Белая: структурные волны (:5 импульс, :3 коррекция)  |  "
-        "Красный/Зелёный края: берега Neely River (25% Event Horizon)  |  Фиолетовые зоны: ордера MOAT",
+        "Голубая линия: моноволны High/Low  |  Белая: структурные волны (:5 импульс, :3 коррекция)  |  "
+        "Красный/Зелёный края: берега канала (25% Event Horizon)  |  Фиолетовые зоны: ордера MOAT",
         font=f_leg,
         fill=(146, 162, 192),
     )

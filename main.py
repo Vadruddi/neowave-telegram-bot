@@ -155,7 +155,7 @@ def run_headless() -> None:
 
 
 def run_self_test() -> None:
-    print("=== САМОПРОВЕРКА NEoWave + Neely River + MOAT ===", flush=True)
+    print("=== САМОПРОВЕРКА ВОЛНОВОГО БОТА (D1/288m/H1/M15 + MOAT) ===", flush=True)
     svc = NEoWaveBotService()
     for asset in ("XAUUSD", "BTCUSDT", "ETHUSDT"):
         analysis = svc.run_single_asset_analysis(asset)
@@ -168,11 +168,11 @@ def run_self_test() -> None:
             f"288m={len(analysis.chart_288m.monowaves)}, H1={len(analysis.chart_h1.monowaves)}, M15={len(analysis.chart_m15.monowaves)}"
         )
         print(f"  Top-Down: {analysis.top_down_summary_ru}")
-        print(f"  NEoWave H1 фаза: {analysis.neo_h1.phase_label_ru}")
+        print(f"  H1 фаза: {analysis.neo_h1.phase_label_ru}")
         if analysis.neo_h1.primary_pattern:
             p = analysis.neo_h1.primary_pattern
-            print(f"  NEoWave H1 паттерн: {p.name_ru} [{p.subtype}] (score={p.score})")
-        print(f"  Neely River H1: {analysis.nrt_h1.river.environment_ru} | В русле: {analysis.nrt_h1.river.position_in_river_pct}% | У руля: {analysis.nrt_h1.dominant_group_ru}")
+            print(f"  H1 паттерн: {p.name_ru} [{p.subtype}] (score={p.score})")
+        print(f"  Канал H1: {analysis.nrt_h1.river.environment_ru} | В русле: {analysis.nrt_h1.river.position_in_river_pct}% | У руля: {analysis.nrt_h1.dominant_group_ru}")
         print(f"  MOAT Index: {analysis.moat.state_ru}")
         print(f"  Сигнал сейчас: {analysis.signal.setup_title_ru if analysis.signal else 'Ожидание сетапа — ' + analysis.watch_hint_ru}")
         print(f"  PNG Wave-графики сохранены: {png_path.name} ({png_path.stat().st_size} байт), {png_m15.name} ({png_m15.stat().st_size} байт)")
@@ -181,7 +181,7 @@ def run_self_test() -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="NEoWave & Neely River Telegram Signal Bot")
+    parser = argparse.ArgumentParser(description="Wave & Flow Telegram Signal Bot")
     parser.add_argument("--headless", action="store_true", help="Серверный режим 24/7 без графического окна")
     parser.add_argument("--self-test", action="store_true", help="Тестовый прогон по живым котировкам Золота и BTC")
     args = parser.parse_args()

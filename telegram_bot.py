@@ -44,7 +44,7 @@ MAIN_REPLY_KEYBOARD = {
         [{"text": "🥇 Золото (XAUUSD)"}, {"text": "₿ Биткоин (BTC)"}, {"text": "🔷 Эфир (ETH)"}],
         [{"text": "💵 Риск $ (BTC/ETH)"}, {"text": "🔔 Алерты"}],
         [{"text": "📊 Статистика"}, {"text": "📌 Активные сделки"}],
-        [{"text": "⚙️ Настройки"}, {"text": "❓ Памятка Нили"}],
+        [{"text": "⚙️ Настройки"}, {"text": "❓ Памятка"}],
     ],
     "resize_keyboard": True,
     "is_persistent": True,
@@ -223,13 +223,24 @@ class NEoWaveBotService:
     # =================================================================
 
     def run_single_asset_analysis(self, asset: str) -> FullAssetAnalysis:
+        btc_td_dir: Optional[int] = None
+        if asset == "ETHUSDT":
+            btc_an = self.latest_analysis.get("BTCUSDT")
+            if btc_an is None or (time.time() - btc_an.data.fetched_at) > 180:
+                try:
+                    btc_an = self.run_single_asset_analysis("BTCUSDT")
+                except Exception:
+                    btc_an = None
+            if btc_an is not None:
+                btc_td_dir = btc_an.top_down_bias_dir
+
         if asset == "XAUUSD":
             data = fetch_gold_data()
         elif asset == "ETHUSDT":
             data = fetch_eth_data()
         else:
             data = fetch_btc_data()
-        analysis = analyze_asset_full(data)
+        analysis = analyze_asset_full(data, btc_top_down_dir=btc_td_dir)
         self.latest_analysis[asset] = analysis
         if self.status_cb:
             try:
@@ -323,7 +334,7 @@ class NEoWaveBotService:
         c_risk = float(cfg.get("crypto_risk_usd", 30.0))
         c_risk_s = f"{c_risk:.0f}" if abs(c_risk - round(c_risk)) < 0.005 else f"{c_risk:.2f}"
         txt = (
-            f"⚙️ <b>НАСТРОЙКИ БОТА (NEoWave + Neely River)</b>\n"
+            f"⚙️ <b>НАСТРОЙКИ БОТА</b>\n"
             f"━━━━━━━━━━━━━━━━━━━━\n"
             f"💵 <b>Стоп/риск BTC и ETH:</b> <code>${c_risk_s}</code> <i>(всегда полная сумма, без снижения)</i>\n"
             f"🥇 <b>Депозит для Золота (MT5):</b> <code>${cfg['gold_deposit_usd']:.0f}</code> (риск <code>{cfg['risk_percent']}%</code>)\n"
@@ -336,7 +347,7 @@ class NEoWaveBotService:
             "inline_keyboard": [
                 [
                     {"text": "Риск 0.5%", "callback_data": "risk:0.5"},
-                    {"text": "Риск 1.0% (Нили)", "callback_data": "risk:1.0"},
+                    {"text": "Риск 1.0%", "callback_data": "risk:1.0"},
                     {"text": "Риск 1.5%", "callback_data": "risk:1.5"},
                     {"text": "Риск 2.0%", "callback_data": "risk:2.0"},
                 ],
@@ -433,12 +444,12 @@ class NEoWaveBotService:
 
         if text.startswith("/start"):
             welcome = (
-                "👋 <b>Добро пожаловать в сигнальный комплекс NEoWave + Neely River!</b>\n\n"
+                "👋 <b>Добро пожаловать в сигнальный торговый бот!</b>\n\n"
                 "Бот в реальном времени строит истинные хронологические <b>Wave Charts</b> (порядка High/Low по 1-минутным данным в шкале Base-2 Log) для:\n"
                 "• 🥇 <b>Золота (XAUUSD)</b>\n"
                 "• ₿ <b>Биткоина (BTC-USDT BingX)</b>\n"
                 "• 🔷 <b>Эфира (ETH-USDT BingX)</b>\n\n"
-                "Когда правила структуры <b>NEoWave</b>, поток <b>Neely River</b> и зоны ордеров <b>M.O.A.T.</b> сходятся, бот автоматически пришлёт карточку входа, расчёт лота, картинку Wave-графика и проведёт сделку через безубыток до тейка по системе <b>Profit Protection</b>.\n\n"
+                "Когда волновая структура, поток канала и зоны ордеров <b>M.O.A.T.</b> сходятся, бот автоматически пришлёт карточку входа, расчёт объёма, картинку Wave-графика и проведёт сделку через безубыток до тейка по системе <b>Profit Protection</b>.\n\n"
                 "👇 <b>Используйте кнопки меню внизу экрана:</b>"
             )
             self.send_text(chat_id, welcome, reply_markup=MAIN_REPLY_KEYBOARD)
@@ -645,7 +656,7 @@ class NEoWaveBotService:
                 g = self.latest_analysis.get("XAUUSD")
                 b = self.latest_analysis.get("BTCUSDT")
                 summary = (
-                    "🛡 <b>Прямо в эту минуту безопасной точки входа нет</b> (правило Нили: «сигналы редки, но надёжны — не торгуй в шуме»).\n\n"
+                    "🛡 <b>Прямо в эту минуту безопасной точки входа нет</b> («сигналы редки, но надёжны — не торгуй в шуме»).\n\n"
                     f"🥇 <b>Золото:</b> {html.escape(g.watch_hint_ru if g else 'ожидание обновления')}\n\n"
                     f"₿ <b>Биткоин:</b> {html.escape(b.watch_hint_ru if b else 'ожидание обновления')}\n\n"
                     "<i>Как только условие выполнится, бот автоматически пришлёт сигнал!</i>"
@@ -690,16 +701,16 @@ class NEoWaveBotService:
             self.send_text(chat_id, st_txt, reply_markup=st_kb)
             return
 
-        if "Памятка Нили" in text:
+        if "Памятка" in text:
             guide = (
-                "📘 <b>КАК РАБОТАТЬ ПО СИГНАЛАМ БОТА (СИСТЕМА ГЛЕННА НИЛИ):</b>\n\n"
-                "1️⃣ <b>Главное правило капитала:</b> <i>«Возврат КАПИТАЛА важнее доходности НА капитал»</i>. Рискуйте не более <b>1%–2%</b> депозита на одну сделку (бот сам считает готовый лот MT5 и объём BTC).\n\n"
-                "2️⃣ <b>Вход и объективный стоп:</b> стоп NRT ставится не «на глаз», а за точку, где контроль над таймфреймом теряют все 3 группы участников (Трендовики, Охотники за откатами и Ловцы вершин).\n\n"
+                "📘 <b>КАК РАБОТАТЬ ПО СИГНАЛАМ БОТА:</b>\n\n"
+                "1️⃣ <b>Главное правило капитала:</b> <i>«Возврат КАПИТАЛА важнее доходности НА капитал»</i>. Задайте комфортную сумму стопа в долларах через кнопку <b>💵 Риск $ (BTC/ETH)</b> (бот сам считает точное количество монет для покупки/продажи).\n\n"
+                "2️⃣ <b>Вход и объективный стоп:</b> стоп ставится не «на глаз», а за точку, где контроль над таймфреймом теряют все 3 группы участников (Трендовики, Охотники за откатами и Ловцы вершин). По Эфиру входы против Top-Down Вектора Биткоина дополнительно заблокированы.\n\n"
                 "3️⃣ <b>Ведение третями (1/3 + 1/3 + 1/3):</b>\n"
                 "  • На <b>TP1</b> закройте первую 1/3 и сразу перенесите стоп на точку входа (риск = 0$!).\n"
                 "  • На <b>TP2</b> закройте вторую 1/3 и подтяните стоп на уровень TP1.\n"
                 "  • Последнюю 1/3 держите до <b>TP3</b> (соотношение ≥ 3:1 покрывает 3 мелких стопа одной победой).\n\n"
-                "4️⃣ <b>Средняя фаза (Reverse Logic):</b> когда волновая структура находится в запутанной середине коррекции, бот автоматически режет риск пополам (до 0.5%) и опирается на границы реки и зоны ордеров <b>MOAT</b>."
+                "4️⃣ <b>Средняя фаза (Reverse Logic):</b> когда волновая структура находится в запутанной середине коррекции, система опирается на границы канала и зоны ордеров <b>MOAT</b>."
             )
             self.send_text(chat_id, guide, reply_markup=MAIN_REPLY_KEYBOARD)
             return

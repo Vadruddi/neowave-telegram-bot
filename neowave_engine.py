@@ -180,7 +180,7 @@ def _check_impulses_5(legs: List[Monowave]) -> List[PatternMatch]:
                         is_final_leg=True,
                         notes_ru=[
                             f"Соблюдено отсутствие перекрытия W2–W4 и правило времени t(2)≥t(1), t(4)≥t(3).",
-                            f"Правило расширения NEoWave выполнено ({ext_ratio * 100:.0f}% ≥ 161.8%): {ext_name}.",
+                            f"Правило расширения выполнено ({ext_ratio * 100:.0f}% ≥ 161.8%): {ext_name}.",
                             "Для подтверждения разворота (Type 1) ждём пробой линии 2–4 быстрее времени волны 5.",
                         ],
                     )
@@ -196,7 +196,7 @@ def _check_impulses_5(legs: List[Monowave]) -> List[PatternMatch]:
         is_3rd_ext_term = w3.abs_log2 == motive_lengths[2] and ext_ratio >= 1.45
         if is_contracting_term or is_expanding_term or is_3rd_ext_term:
             if is_3rd_ext_term:
-                term_type = "3rd-Extension Terminal (открытие NEoWave)"
+                term_type = "3rd-Extension Terminal"
             elif is_expanding_term:
                 term_type = "5th-Extension Expanding Terminal"
             else:
@@ -223,7 +223,7 @@ def _check_impulses_5(legs: List[Monowave]) -> List[PatternMatch]:
                     is_final_leg=True,
                     notes_ru=[
                         f"Обязательное перекрытие волн 2 и 4 и Подобие/Баланс подтверждены: {term_type}.",
-                        "В NEoWave Терминал возникает ТОЛЬКО в конце тренда и даёт резкий возврат на 100% к началу W1!",
+                        "Терминал возникает ТОЛЬКО в конце тренда и даёт резкий возврат на 100% к началу W1!",
                     ],
                 )
             )
@@ -283,14 +283,14 @@ def _check_triangles_5(legs: List[Monowave]) -> List[PatternMatch]:
         if wc.time_units < wa.time_units:
             return []
         tri_cat = "Сжимающийся Треугольник (Contracting)"
-        alt_mode = "Standard Alternation (B > D)" if wb.abs_log2 >= wd.abs_log2 else "NEoWave Reverse Alternation (D > B)"
+        alt_mode = "Standard Alternation (B > D)" if wb.abs_log2 >= wd.abs_log2 else "Reverse Alternation (D > B)"
         thrust_mult = 1.00
         thrust_dir = -d  # Выброс из сжимающегося треугольника всегда противоположен волне A!
     elif wc.abs_log2 == odd_max and wc.abs_log2 <= 2.62 * wa.abs_log2 and we.abs_log2 < wc.abs_log2:
         # NEoWave Neutral Triangle (открытие Нили середины 1990-х!)
         if min(wa.abs_log2, we.abs_log2) < 0.36 * wc.abs_log2:
             return []
-        tri_cat = "Нейтральный Треугольник (NEoWave Neutral Triangle)"
+        tri_cat = "Нейтральный Треугольник (Neutral Triangle)"
         alt_mode = "Standard Alternation (B < D)" if wb.abs_log2 <= wd.abs_log2 else "Reverse Alternation (B > D)"
         thrust_mult = 0.75
         thrust_dir = -d
@@ -302,7 +302,7 @@ def _check_triangles_5(legs: List[Monowave]) -> List[PatternMatch]:
         if not (c_breaks_a and d_breaks_b and e_breaks_c):
             return []
         tri_cat = "Расширяющийся Треугольник (Expanding)"
-        alt_mode = "Standard Alternation (D > B)" if wd.abs_log2 >= wb.abs_log2 else "NEoWave Reverse Alternation (B > D)"
+        alt_mode = "Standard Alternation (D > B)" if wd.abs_log2 >= wb.abs_log2 else "Reverse Alternation (B > D)"
         thrust_mult = 0.50
         thrust_dir = -d
     else:
@@ -481,7 +481,7 @@ def _check_diametric_7(legs: List[Monowave]) -> List[PatternMatch]:
 
     return [
         PatternMatch(
-            name_ru="Диаметрик NEoWave (7 волн A-B-C-D-E-F-G)",
+            name_ru="Диаметрик (7 волн A-B-C-D-E-F-G)",
             code="DIAMETRIC",
             subtype=shape,
             direction=d,
@@ -540,7 +540,7 @@ def _check_symmetrical_9(legs: List[Monowave]) -> List[PatternMatch]:
 
     return [
         PatternMatch(
-            name_ru="Симметрик NEoWave (9 волн A–I)",
+            name_ru="Симметрик (9 волн A–I)",
             code="SYMMETRICAL",
             subtype=f"Наклонный канал ({net_tilt})",
             direction=d,
@@ -553,7 +553,7 @@ def _check_symmetrical_9(legs: List[Monowave]) -> List[PatternMatch]:
             is_final_leg=True,
             notes_ru=[
                 f"Однонаправленные ноги (A,C,E,G,I и B,D,F,H) демонстрируют высокое ценовое сходство ({net_tilt}).",
-                "Волна I — предел 9-волнового алфавита NEoWave; пробой линии F–H запускает выход из канала.",
+                "Волна I — предел 9-волновой структуры; пробой линии F–H запускает выход из канала.",
             ],
         )
     ]
@@ -715,7 +715,7 @@ def analyze_neowave(chart: WaveChart, tick_size: float = 0.01) -> NEoWaveReport:
         phase_ru = "Средняя фаза (Reverse Logic: середина коррекции, риск снижен вдвое)"
     elif t2_dir != 0 or primary is not None:
         phase = "GENERAL"
-        phase_ru = "Рабочая трендовая/коррекционная фаза (управление через Neely River)"
+        phase_ru = "Рабочая трендовая/коррекционная фаза (управление через канал потока)"
     else:
         # Проверяем, не зажата ли цена в узкой середине диапазона последних свингов
         recent_hi = max(m.end_price for m in monos[-12:])
