@@ -52,7 +52,7 @@ def _load_font(size: int, bold: bool = False, mono: bool = False) -> ImageFont.F
 
 
 def _fmt_p(asset: str, p: float) -> str:
-    return f"{p:.2f}" if asset == "XAUUSD" else f"{p:.1f}"
+    return f"{p:.2f}" if asset in ("XAUUSD", "ETHUSDT") else f"{p:.1f}"
 
 
 def render_analysis_chart(

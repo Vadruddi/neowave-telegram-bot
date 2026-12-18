@@ -19,7 +19,7 @@ import requests
 
 from chart_renderer import render_analysis_chart
 from config import load_settings, register_chat_id, save_settings, update_setting
-from data_feed import fetch_btc_data, fetch_gold_data
+from data_feed import fetch_btc_data, fetch_eth_data, fetch_gold_data
 from neely_river_engine import FullAssetAnalysis, analyze_asset_full
 from profit_protection import (
     add_price_alert,
@@ -41,7 +41,7 @@ from profit_protection import (
 
 MAIN_REPLY_KEYBOARD = {
     "keyboard": [
-        [{"text": "🥇 Золото (XAUUSD)"}, {"text": "₿ Биткоин (BTC)"}],
+        [{"text": "🥇 Золото (XAUUSD)"}, {"text": "₿ Биткоин (BTC)"}, {"text": "🔷 Эфир (ETH)"}],
         [{"text": "📊 Статистика"}, {"text": "🔔 Алерты"}],
         [{"text": "📌 Активные сделки"}, {"text": "⚙️ Настройки"}],
         [{"text": "❓ Памятка Нили"}],
@@ -208,7 +208,7 @@ class NEoWaveBotService:
         self._scan_thread = threading.Thread(target=self._scan_loop, name="MarketScanner", daemon=True)
         self._poll_thread.start()
         self._scan_thread.start()
-        self.log(f"Бот @{self.bot_username} успешно запущен! Сканируем Золото (XAUUSD) и Биткоин (BTC).")
+        self.log(f"Бот @{self.bot_username} успешно запущен! Сканируем Золото (XAUUSD), Биткоин (BTC) и Эфир (ETH).")
 
         if not cfg.get("chat_ids"):
             self.log(f"Откройте в Telegram @{self.bot_username} и нажмите кнопку «Запустить / Start», чтобы привязать ваш аккаунт.")
@@ -222,7 +222,12 @@ class NEoWaveBotService:
     # =================================================================
 
     def run_single_asset_analysis(self, asset: str) -> FullAssetAnalysis:
-        data = fetch_gold_data() if asset == "XAUUSD" else fetch_btc_data()
+        if asset == "XAUUSD":
+            data = fetch_gold_data()
+        elif asset == "ETHUSDT":
+            data = fetch_eth_data()
+        else:
+            data = fetch_btc_data()
         analysis = analyze_asset_full(data)
         self.latest_analysis[asset] = analysis
         if self.status_cb:
@@ -238,7 +243,7 @@ class NEoWaveBotService:
             has_subscribers = bool(cfg.get("chat_ids"))
             allow_new_entries = is_within_active_hours(cfg)
 
-            for asset in ("XAUUSD", "BTCUSDT"):
+            for asset in ("XAUUSD", "BTCUSDT", "ETHUSDT"):
                 if self._stop_event.is_set() and force_send_digest_to is None:
                     break
                 try:
@@ -319,6 +324,7 @@ class NEoWaveBotService:
             f"━━━━━━━━━━━━━━━━━━━━\n"
             f"🥇 <b>Депозит для Золота (MT5):</b> <code>${cfg['gold_deposit_usd']:.0f}</code>\n"
             f"₿ <b>Депозит для Биткоина (BingX):</b> <code>${cfg['btc_deposit_usd']:.0f}</code>\n"
+            f"🔷 <b>Депозит для Эфира (BingX):</b> <code>${cfg['eth_deposit_usd']:.0f}</code>\n"
             f"🛡 <b>Риск на сделку по Нили:</b> <code>{cfg['risk_percent']}%</code> <i>(в средней фазе авто-снижение вдвое)</i>\n"
             f"🕒 <b>Режим новых сигналов:</b> {q_txt}\n"
             f"🎚 <b>Фильтр входов:</b> {sens_txt}\n"
@@ -326,6 +332,7 @@ class NEoWaveBotService:
             f"<i>Нажмите кнопку ниже для быстрой смены или отправьте команду в чат:</i>\n"
             f"• <code>/gold 2500</code> — задать свой депозит Золота ($)\n"
             f"• <code>/btc 1500</code> — задать свой депозит Биткоина ($)\n"
+            f"• <code>/eth 1500</code> — задать свой депозит Эфира ($)\n"
             f"• <code>/offset +1.20</code> — сдвиг цены XAUUSD под ваш MT5"
         )
         kb = {
@@ -365,12 +372,13 @@ class NEoWaveBotService:
             [
                 {"text": "🥇 Золото (XAUUSD)", "callback_data": "alert_new:XAUUSD"},
                 {"text": "₿ Биткоин (BTC)", "callback_data": "alert_new:BTCUSDT"},
+                {"text": "🔷 Эфир (ETH)", "callback_data": "alert_new:ETHUSDT"},
             ]
         ]
         if alerts:
             lines.append("<b>Ваши активные алерты:</b>")
             for al in alerts:
-                p_str = f"{al.target_price:.2f}" if al.asset == "XAUUSD" else f"{al.target_price:.1f}"
+                p_str = f"{al.target_price:.2f}" if al.asset in ("XAUUSD", "ETHUSDT") else f"{al.target_price:.1f}"
                 arrow = "📈 ≥" if al.condition == "ABOVE" else "📉 ≤"
                 lines.append(f"  • {html.escape(al.display_name)}: {arrow} <code>{p_str}</code>")
                 kb_rows.append([{"text": f"✖ Удалить {al.asset} {p_str}", "callback_data": f"alert_del:{al.alert_id}"}])
@@ -401,7 +409,8 @@ class NEoWaveBotService:
                 "👋 <b>Добро пожаловать в сигнальный комплекс NEoWave + Neely River!</b>\n\n"
                 "Бот в реальном времени строит истинные хронологические <b>Wave Charts</b> (порядка High/Low по 1-минутным данным в шкале Base-2 Log) для:\n"
                 "• 🥇 <b>Золота (XAUUSD)</b>\n"
-                "• ₿ <b>Биткоина (BTC-USDT BingX)</b>\n\n"
+                "• ₿ <b>Биткоина (BTC-USDT BingX)</b>\n"
+                "• 🔷 <b>Эфира (ETH-USDT BingX)</b>\n\n"
                 "Когда правила структуры <b>NEoWave</b>, поток <b>Neely River</b> и зоны ордеров <b>M.O.A.T.</b> сходятся, бот автоматически пришлёт карточку входа, расчёт лота, картинку Wave-графика и проведёт сделку через безубыток до тейка по системе <b>Profit Protection</b>.\n\n"
                 "👇 <b>Используйте кнопки меню внизу экрана:</b>"
             )
@@ -421,9 +430,18 @@ class NEoWaveBotService:
             try:
                 val = max(50.0, float(text.split()[1].replace(",", ".")))
                 update_setting("btc_deposit_usd", val)
-                self.send_text(chat_id, f"✅ Депозит для расчёта объёма Биткоина (BingX) обновлён: <b>${val:,.0f}</b>", MAIN_REPLY_KEYBOARD)
+                self.send_text(chat_id, f"✅ Депозит для расчёта объёма Биткоина (BingX) обновлён: <b>${val:.0f}</b>", MAIN_REPLY_KEYBOARD)
             except Exception:
                 self.send_text(chat_id, "Пример команды: <code>/btc 2000</code>", MAIN_REPLY_KEYBOARD)
+            return
+
+        if text.startswith("/eth "):
+            try:
+                val = max(50.0, float(text.split()[1].replace(",", ".")))
+                update_setting("eth_deposit_usd", val)
+                self.send_text(chat_id, f"✅ Депозит для расчёта объёма Эфира (BingX) обновлён: <b>${val:.0f}</b>", MAIN_REPLY_KEYBOARD)
+            except Exception:
+                self.send_text(chat_id, "Пример команды: <code>/eth 2000</code>", MAIN_REPLY_KEYBOARD)
             return
 
         if text.startswith("/offset "):
@@ -443,7 +461,7 @@ class NEoWaveBotService:
 
         # Если пользователь сейчас вводит цену после выбора актива в меню «🔔 Алерты»
         if chat_id in self._pending_alert_asset:
-            menu_words = ("Золото", "Биткоин", "Статистика", "Искать сигнал", "Активные сделки", "Настройки", "Памятка", "/")
+            menu_words = ("Золото", "Биткоин", "Эфир", "Статистика", "Искать сигнал", "Активные сделки", "Настройки", "Памятка", "/")
             if not any(w in text for w in menu_words):
                 raw_num = text.replace(" ", "").replace(",", ".")
                 try:
@@ -466,10 +484,10 @@ class NEoWaveBotService:
                     except Exception:
                         cur_a = None
                 cur_p = cur_a.data.last_price if cur_a else target_p
-                disp = "🥇 Золото (XAUUSD)" if asset == "XAUUSD" else "₿ Биткоин (BTC-USDT)"
+                disp = "🥇 Золото (XAUUSD)" if asset == "XAUUSD" else ("🔷 Эфир (ETH-USDT)" if asset == "ETHUSDT" else "₿ Биткоин (BTC-USDT)")
                 rec = add_price_alert(chat_id, asset, disp, target_p, cur_p)
-                p_str = f"{rec.target_price:.2f}" if asset == "XAUUSD" else f"{rec.target_price:.1f}"
-                c_str = f"{cur_p:.2f}" if asset == "XAUUSD" else f"{cur_p:.1f}"
+                p_str = f"{rec.target_price:.2f}" if asset in ("XAUUSD", "ETHUSDT") else f"{rec.target_price:.1f}"
+                c_str = f"{cur_p:.2f}" if asset in ("XAUUSD", "ETHUSDT") else f"{cur_p:.1f}"
                 cond_ru = "📈 при росте до уровня" if rec.condition == "ABOVE" else "📉 при падении до уровня"
                 self.send_text(
                     chat_id,
@@ -510,6 +528,19 @@ class NEoWaveBotService:
                 self.send_text(chat_id, f"⚠️ Ошибка загрузки котировок Биткоина: {html.escape(str(e))}")
             return
 
+        if "Эфир" in text or text.lower() == "/eth_scan":
+            self.send_text(chat_id, "⏳ Строю хронологический Wave-график и провожу Top-Down разбор Эфира (ETH-USDT BingX)...")
+            try:
+                analysis = self.run_single_asset_analysis("ETHUSDT")
+                focus = "M15" if analysis.signal else "H1"
+                cp = render_analysis_chart(analysis, focus_tf=focus)
+                self.send_photo(chat_id, cp, caption_html=format_full_digest_html(analysis), reply_markup=MAIN_REPLY_KEYBOARD)
+                if analysis.signal:
+                    self.send_text(chat_id, format_signal_message_html(analysis.signal, analysis), reply_markup=MAIN_REPLY_KEYBOARD)
+            except Exception as e:
+                self.send_text(chat_id, f"⚠️ Ошибка загрузки котировок Эфира: {html.escape(str(e))}")
+            return
+
         if "Статистика" in text or text.lower() == "/stats":
             tz_off = int(load_settings().get("timezone_offset_hours", 3))
             stats_html = format_statistics_html(tz_offset_hours=tz_off)
@@ -520,7 +551,7 @@ class NEoWaveBotService:
         if "Искать сигнал" in text:
             self.send_text(chat_id, "🔍 Проверяю Золото и Биткоин на наличие готовой точки входа прямо сейчас...")
             found_any = False
-            for asset in ("XAUUSD", "BTCUSDT"):
+            for asset in ("XAUUSD", "BTCUSDT", "ETHUSDT"):
                 try:
                     analysis = self.run_single_asset_analysis(asset)
                     if analysis.signal:
@@ -569,7 +600,7 @@ class NEoWaveBotService:
                     "TP1_BE": "🛡 В БЕЗУБЫТКЕ (1/3 закрыта на TP1)",
                     "TP2_LOCKED": "💰 Стоп в плюсе на TP1 (2/3 уже закрыты)",
                 }
-                fp = (lambda v: f"{v:.2f}") if tr.asset == "XAUUSD" else (lambda v: f"{v:.1f}")
+                fp = (lambda v: f"{v:.2f}") if tr.asset in ("XAUUSD", "ETHUSDT") else (lambda v: f"{v:.1f}")
                 lines.append(
                     f"• <b>{html.escape(tr.display_name)}</b> — <b>{'LONG' if tr.direction == 1 else 'SHORT'}</b>\n"
                     f"  Вход: <code>{fp(tr.entry_price)}</code> | Текущая: <code>{fp(cur_p)}</code> (<b>{cur_r:+.2f}R</b>)\n"
@@ -618,8 +649,9 @@ class NEoWaveBotService:
             cfg = load_settings()
             cfg["gold_deposit_usd"] = val
             cfg["btc_deposit_usd"] = val
+            cfg["eth_deposit_usd"] = val
             save_settings(cfg)
-            ack_text = f"Депозиты обновлены: ${val:,.0f}"
+            ack_text = f"Депозиты обновлены: ${val:.0f}"
         elif data.startswith("hours:"):
             mode = data.split(":")[1]
             cfg = load_settings()
@@ -658,10 +690,10 @@ class NEoWaveBotService:
                     except Exception:
                         cur_a = None
                 cur_p = cur_a.data.last_price if cur_a else None
-                disp = "🥇 Золото (XAUUSD)" if asset == "XAUUSD" else "₿ Биткоин (BTC-USDT)"
-                ex = "3700 или 3650.5" if asset == "XAUUSD" else "46000 или 44200"
+                disp = "🥇 Золото (XAUUSD)" if asset == "XAUUSD" else ("🔷 Эфир (ETH-USDT)" if asset == "ETHUSDT" else "₿ Биткоин (BTC-USDT)")
+                ex = "3700 или 3650.5" if asset == "XAUUSD" else ("1500 или 1420.5" if asset == "ETHUSDT" else "46000 или 44200")
                 cur_line = (
-                    f"\n• Текущая цена: <code>{cur_p:.2f}</code>" if (cur_p and asset == "XAUUSD")
+                    f"\n• Текущая цена: <code>{cur_p:.2f}</code>" if (cur_p and asset in ("XAUUSD", "ETHUSDT"))
                     else (f"\n• Текущая цена: <code>{cur_p:.1f}</code>" if cur_p else "")
                 )
                 ack_text = f"Введите цену для {asset}"

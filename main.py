@@ -39,6 +39,7 @@ def _apply_cloud_env_settings() -> None:
     env_float_map = {
         "GOLD_DEPOSIT_USD": "gold_deposit_usd",
         "BTC_DEPOSIT_USD": "btc_deposit_usd",
+        "ETH_DEPOSIT_USD": "eth_deposit_usd",
         "RISK_PERCENT": "risk_percent",
         "GOLD_BROKER_OFFSET_USD": "gold_broker_offset_usd",
     }
@@ -80,6 +81,7 @@ def _start_health_server(svc: NEoWaveBotService, port: int) -> Optional[http.ser
                 return
             xau = svc.latest_analysis.get("XAUUSD")
             btc = svc.latest_analysis.get("BTCUSDT")
+            eth = svc.latest_analysis.get("ETHUSDT")
             payload = {
                 "status": "ok",
                 "bot_running": svc.is_running,
@@ -88,6 +90,7 @@ def _start_health_server(svc: NEoWaveBotService, port: int) -> Optional[http.ser
                 "active_trades": len(get_active_trades()),
                 "xauusd_price": xau.data.last_price if xau else None,
                 "btcusdt_price": btc.data.last_price if btc else None,
+                "ethusdt_price": eth.data.last_price if eth else None,
             }
             body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
             self.send_response(200)
@@ -153,7 +156,7 @@ def run_headless() -> None:
 def run_self_test() -> None:
     print("=== САМОПРОВЕРКА NEoWave + Neely River + MOAT ===", flush=True)
     svc = NEoWaveBotService()
-    for asset in ("XAUUSD", "BTCUSDT"):
+    for asset in ("XAUUSD", "BTCUSDT", "ETHUSDT"):
         analysis = svc.run_single_asset_analysis(asset)
         png_path = render_analysis_chart(analysis, focus_tf="H1")
         png_m15 = render_analysis_chart(analysis, focus_tf="M15")

@@ -157,7 +157,47 @@ def fetch_btc_data() -> MultiTimeframeData:
         asset="BTCUSDT",
         display_name="Биткоин (BTC-USDT)",
         source_label=source,
-        last_price=last_price,
+        last_price=round(last_price, 1),
+        bars_d1=d1,
+        bars_288m=bars_288m,
+        bars_h1=h1,
+        bars_m15=m15,
+        bars_m5=m5,
+        bars_m1=m1,
+        fetched_at=time.time(),
+    )
+
+
+def fetch_eth_data() -> MultiTimeframeData:
+    cfg = load_settings()
+    sym = cfg.get("eth_spot_symbol", "ETH-USDT")
+    try:
+        d1 = _fetch_bingx_spot_klines(sym, "1d", 160)
+        h1 = _fetch_bingx_spot_klines(sym, "1h", 500)
+        m15 = _fetch_bingx_spot_klines(sym, "15m", 500)
+        m5 = _fetch_bingx_spot_klines(sym, "5m", 500)
+        m1 = _fetch_bingx_spot_klines(sym, "1m", 500)
+        source = f"BingX Spot ({sym} Cash)"
+    except Exception:
+        d1 = _fetch_binance_spot_klines("ETHUSDT", "1d", 160)
+        h1 = _fetch_binance_spot_klines("ETHUSDT", "1h", 500)
+        m15 = _fetch_binance_spot_klines("ETHUSDT", "15m", 500)
+        m5 = _fetch_binance_spot_klines("ETHUSDT", "5m", 500)
+        m1 = _fetch_binance_spot_klines("ETHUSDT", "1m", 500)
+        source = "Spot Cash Reserve (ETHUSDT)"
+
+    combined_for_288: Dict[int, Bar] = {b.timestamp: b for b in aggregate_bars(h1, 17280)}
+    m15_288 = aggregate_bars(m15, 17280)
+    for b in m15_288[1:]:
+        combined_for_288[b.timestamp] = b
+    bars_288m = [combined_for_288[k] for k in sorted(combined_for_288.keys())]
+
+    last_price = m1[-1].close if m1 else (m15[-1].close if m15 else h1[-1].close)
+    return MultiTimeframeData(
+        asset="ETHUSDT",
+        display_name="Эфир (ETH-USDT)",
+        source_label=source,
+        last_price=round(last_price, 2),
         bars_d1=d1,
         bars_288m=bars_288m,
         bars_h1=h1,

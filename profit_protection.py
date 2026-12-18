@@ -249,7 +249,7 @@ def close_active_trade_manually(asset: str) -> bool:
 
 
 def _fmt_p(asset: str, p: float) -> str:
-    return f"{p:.2f}" if asset == "XAUUSD" else f"{p:.1f}"
+    return f"{p:.2f}" if asset in ("XAUUSD", "ETHUSDT") else f"{p:.1f}"
 
 
 def add_price_alert(
@@ -552,7 +552,7 @@ def format_statistics_html(tz_offset_hours: int = 3) -> str:
     for asset, d, ep, cp, st, cts, clts, rr in rows[:10]:
         dt_str = datetime.datetime.fromtimestamp(float(clts or cts), tz).strftime("%d.%m %H:%M")
         icon = "🟢" if float(rr) > 0 else "🔴"
-        sym = "XAU" if asset == "XAUUSD" else "BTC"
+        sym = "XAU" if asset == "XAUUSD" else ("ETH" if asset == "ETHUSDT" else "BTC")
         d_str = "L" if int(d) == 1 else "S"
         st_ru = st_labels.get(st, st)
         cp_s = _fmt_p(asset, float(cp)) if cp is not None else "—"
@@ -570,6 +570,7 @@ def format_statistics_html(tz_offset_hours: int = 3) -> str:
         "<b>По инструментам:</b>\n"
         f"{_asset_line('XAUUSD', '🥇 Золото')}\n"
         f"{_asset_line('BTCUSDT', '₿ Биткоин')}\n"
+        f"{_asset_line('ETHUSDT', '🔷 Эфир')}\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
         "<b>Последние закрытые сделки (до 10):</b>\n"
         + "\n".join(recent_lines)

@@ -172,7 +172,7 @@ def _build_ict_sweeps_summary(asset: str, data: MultiTimeframeData) -> Tuple[Dic
         "H1": detect_liquidity_sweep(data.bars_h1, lookback=24, recent_n=3),
         "M15": detect_liquidity_sweep(data.bars_m15, lookback=24, recent_n=3),
     }
-    fmt = (lambda p: f"{p:.2f}") if asset == "XAUUSD" else (lambda p: f"{p:.1f}")
+    fmt = (lambda p: f"{p:.2f}") if asset in ("XAUUSD", "ETHUSDT") else (lambda p: f"{p:.1f}")
     bull = [f"{tf} ({fmt(lvl)})" for tf, (d, lvl) in sweeps.items() if d == 1 and lvl is not None]
     bear = [f"{tf} ({fmt(lvl)})" for tf, (d, lvl) in sweeps.items() if d == -1 and lvl is not None]
     parts: List[str] = []
@@ -507,6 +507,10 @@ def _format_position_size(asset: str, entry: float, stop: float, deposit_usd: fl
         if raw_lots < 0.01:
             return risk_usd, f"0.01 лота MT5 (мин. лот даст риск ~${actual_risk:.2f} при целевом ${risk_usd:.2f})"
         return risk_usd, f"{lots:.2f} лота MT5 (риск ${actual_risk:.2f} = {risk_pct:.1f}% от ${deposit_usd:.0f})"
+    elif asset == "ETHUSDT":
+        eth_qty = risk_usd / dist
+        notional_usdt = eth_qty * entry
+        return risk_usd, f"{eth_qty:.3f} ETH (~${notional_usdt:.0f} объём позиции на BingX, риск ${risk_usd:.2f})"
     else:
         # BTC на BingX: количество монет BTC = risk_usd / dist
         btc_qty = risk_usd / dist
@@ -515,12 +519,12 @@ def _format_position_size(asset: str, entry: float, stop: float, deposit_usd: fl
 
 
 def _round_price(asset: str, p: float) -> float:
-    return round(p, 2) if asset == "XAUUSD" else round(p, 1)
+    return round(p, 2) if asset in ("XAUUSD", "ETHUSDT") else round(p, 1)
 
 
 def analyze_asset_full(data: MultiTimeframeData) -> FullAssetAnalysis:
     cfg = load_settings()
-    tick = 0.05 if data.asset == "XAUUSD" else 1.0
+    tick = 0.05 if data.asset == "XAUUSD" else (0.1 if data.asset == "ETHUSDT" else 1.0)
 
     # Шаг 2-3 Нили: Строим истинные хронологические Wave Charts на связке масштабов 1:5
     chart_d1 = build_wave_chart(data.bars_d1, "D1 (Дневной)", 86400, sub_bars=data.bars_h1, target_monowaves=34)
@@ -655,7 +659,7 @@ def analyze_asset_full(data: MultiTimeframeData) -> FullAssetAnalysis:
         buffer = max(tick * 3, atr_m15 * 0.35)
 
         # Адекватная защита от слишком узкого стопа (учитываем шпили и спред фьючерса BingX / MT5)
-        if data.asset == "BTCUSDT":
+        if data.asset in ("BTCUSDT", "ETHUSDT"):
             min_dist = max(atr_m15 * 1.45, cur_p * 0.0055)
             max_dist = max(atr_m15 * 4.2, cur_p * 0.015)
         else:
@@ -699,7 +703,12 @@ def analyze_asset_full(data: MultiTimeframeData) -> FullAssetAnalysis:
         else:
             used_risk_pct = base_risk_pct
 
-        dep = float(cfg.get("gold_deposit_usd", 1000.0) if data.asset == "XAUUSD" else cfg.get("btc_deposit_usd", 1000.0))
+        if data.asset == "XAUUSD":
+            dep = float(cfg.get("gold_deposit_usd", 1000.0))
+        elif data.asset == "ETHUSDT":
+            dep = float(cfg.get("eth_deposit_usd", 1000.0))
+        else:
+            dep = float(cfg.get("btc_deposit_usd", 1000.0))
         risk_usd, pos_label = _format_position_size(data.asset, cur_p, stop_price, dep, used_risk_pct)
 
         # Уникальный ID сигнала с точностью до секунды (чтобы повторный вход не затирал закрытый стоп в статистике!)
@@ -730,7 +739,7 @@ def analyze_asset_full(data: MultiTimeframeData) -> FullAssetAnalysis:
         watch_hint = "Сформирован активный сигнал входа!"
     else:
         # Объясняем простыми словами для трейдера, чего именно ждёт алгоритм Нили прямо сейчас
-        _fp = (lambda p: f"{p:.2f}") if data.asset == "XAUUSD" else (lambda p: f"{p:.1f}")
+        _fp = (lambda p: f"{p:.2f}") if data.asset in ("XAUUSD", "ETHUSDT") else (lambda p: f"{p:.1f}")
         if river_h1.environment == "LAKE":
             watch_hint = (
                 f"Рынок на H1 в фазе «Озеро» (боковой баланс, позиция {river_h1.position_in_river_pct:.0f}% канала). "
