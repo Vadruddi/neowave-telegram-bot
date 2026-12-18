@@ -26,7 +26,7 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "gold_deposit_usd": 1000.0,
     "btc_deposit_usd": 1000.0,
     "eth_deposit_usd": 1000.0,
-    "crypto_risk_usd": 10.0,
+    "crypto_risk_usd": 30.0,
     "risk_percent": 1.0,
     # Умный дневной режим: новые входы с 08:00 до 23:00 по часовому поясу трейдера (UTC+3 по умолчанию), ведение открытых — 24/7
     "quiet_mode_enabled": True,
