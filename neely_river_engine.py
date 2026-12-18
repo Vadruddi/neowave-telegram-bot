@@ -493,8 +493,16 @@ def compute_moat_profile(data: MultiTimeframeData) -> MOATProfile:
 # 3. ТОП-ДАУН СИНТЕЗ И ГЕНЕРАЦИЯ ТОРГОВОГО СИГНАЛА
 # =====================================================================
 
-def _format_position_size(asset: str, entry: float, stop: float, deposit_usd: float, risk_pct: float) -> Tuple[float, str]:
-    risk_usd = round(deposit_usd * (risk_pct / 100.0), 2)
+def _format_position_size(
+    asset: str,
+    entry: float,
+    stop: float,
+    deposit_usd: float,
+    risk_pct: float,
+    direction: int = 1,
+    fixed_risk_usd: Optional[float] = None,
+) -> Tuple[float, str]:
+    risk_usd = round(float(fixed_risk_usd), 2) if fixed_risk_usd is not None else round(deposit_usd * (risk_pct / 100.0), 2)
     dist = abs(entry - stop)
     if dist <= 1e-8:
         return risk_usd, "—"
@@ -507,15 +515,15 @@ def _format_position_size(asset: str, entry: float, stop: float, deposit_usd: fl
         if raw_lots < 0.01:
             return risk_usd, f"0.01 лота MT5 (мин. лот даст риск ~${actual_risk:.2f} при целевом ${risk_usd:.2f})"
         return risk_usd, f"{lots:.2f} лота MT5 (риск ${actual_risk:.2f} = {risk_pct:.1f}% от ${deposit_usd:.0f})"
-    elif asset == "ETHUSDT":
+    action_ru = "КУПИТЬ" if direction == 1 else "ПРОДАТЬ"
+    if asset == "ETHUSDT":
         eth_qty = risk_usd / dist
         notional_usdt = eth_qty * entry
-        return risk_usd, f"{eth_qty:.3f} ETH (~${notional_usdt:.0f} объём позиции на BingX, риск ${risk_usd:.2f})"
-    else:
-        # BTC на BingX: количество монет BTC = risk_usd / dist
-        btc_qty = risk_usd / dist
-        notional_usdt = btc_qty * entry
-        return risk_usd, f"{btc_qty:.4f} BTC (~${notional_usdt:.0f} объём позиции на BingX, риск ${risk_usd:.2f})"
+        return risk_usd, f"{action_ru} {eth_qty:.3f} ETH (~${notional_usdt:.0f} на BingX)"
+    # BTC на BingX: количество монет BTC = risk_usd / dist
+    btc_qty = risk_usd / dist
+    notional_usdt = btc_qty * entry
+    return risk_usd, f"{action_ru} {btc_qty:.4f} BTC (~${notional_usdt:.0f} на BingX)"
 
 
 def _round_price(asset: str, p: float) -> float:
@@ -695,21 +703,25 @@ def analyze_asset_full(data: MultiTimeframeData) -> FullAssetAnalysis:
         tp3 = _round_price(data.asset, base_tp3)
         rr = round(abs(tp3 - cur_p) / max(risk_dist, 1e-9), 2)
 
-        # Управление риском: 1% в ясных фазах, автоматическое снижение вдвое (до <= 0.5-1%) в средней фазе Reverse Logic!
+        # Управление риском:
+        # - Для Золота (XAUUSD) — без изменений (% депозита, в средней фазе снижение вдвое).
+        # - Для BTC и ETH — строго полная фиксированная сумма стопа в долларах (crypto_risk_usd), БЕЗ снижения!
         base_risk_pct = float(cfg.get("risk_percent", 1.0))
-        if neo_h1.predictability_phase == "MIDDLE_REVERSE_LOGIC":
-            used_risk_pct = round(min(1.0, base_risk_pct * 0.5), 2)
-            reasons.append(f"Включён фильтр Reverse Logic (средняя фаза на H1): риск автоматически снижен до {used_risk_pct}%.")
+        if data.asset == "XAUUSD":
+            if neo_h1.predictability_phase == "MIDDLE_REVERSE_LOGIC":
+                used_risk_pct = round(min(1.0, base_risk_pct * 0.5), 2)
+                reasons.append(f"Включён фильтр Reverse Logic (средняя фаза на H1): риск автоматически снижен до {used_risk_pct}%.")
+            else:
+                used_risk_pct = base_risk_pct
+            dep = float(cfg.get("gold_deposit_usd", 1000.0))
+            risk_usd, pos_label = _format_position_size(data.asset, cur_p, stop_price, dep, used_risk_pct, direction=candidate_dir)
         else:
             used_risk_pct = base_risk_pct
-
-        if data.asset == "XAUUSD":
-            dep = float(cfg.get("gold_deposit_usd", 1000.0))
-        elif data.asset == "ETHUSDT":
-            dep = float(cfg.get("eth_deposit_usd", 1000.0))
-        else:
-            dep = float(cfg.get("btc_deposit_usd", 1000.0))
-        risk_usd, pos_label = _format_position_size(data.asset, cur_p, stop_price, dep, used_risk_pct)
+            fixed_usd = max(1.0, float(cfg.get("crypto_risk_usd", 10.0)))
+            dep = float(cfg.get("eth_deposit_usd", 1000.0) if data.asset == "ETHUSDT" else cfg.get("btc_deposit_usd", 1000.0))
+            risk_usd, pos_label = _format_position_size(
+                data.asset, cur_p, stop_price, dep, used_risk_pct, direction=candidate_dir, fixed_risk_usd=fixed_usd
+            )
 
         # Уникальный ID сигнала с точностью до секунды (чтобы повторный вход не затирал закрытый стоп в статистике!)
         sig_id = f"{data.asset}_{'L' if candidate_dir == 1 else 'S'}_{int(time.time())}"

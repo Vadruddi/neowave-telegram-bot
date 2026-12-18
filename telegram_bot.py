@@ -42,9 +42,9 @@ from profit_protection import (
 MAIN_REPLY_KEYBOARD = {
     "keyboard": [
         [{"text": "🥇 Золото (XAUUSD)"}, {"text": "₿ Биткоин (BTC)"}, {"text": "🔷 Эфир (ETH)"}],
-        [{"text": "📊 Статистика"}, {"text": "🔔 Алерты"}],
-        [{"text": "📌 Активные сделки"}, {"text": "⚙️ Настройки"}],
-        [{"text": "❓ Памятка Нили"}],
+        [{"text": "💵 Риск $ (BTC/ETH)"}, {"text": "🔔 Алерты"}],
+        [{"text": "📊 Статистика"}, {"text": "📌 Активные сделки"}],
+        [{"text": "⚙️ Настройки"}, {"text": "❓ Памятка Нили"}],
     ],
     "resize_keyboard": True,
     "is_persistent": True,
@@ -86,6 +86,7 @@ class NEoWaveBotService:
         self.bot_username: str = ""
         self.latest_analysis: Dict[str, FullAssetAnalysis] = {}
         self._pending_alert_asset: Dict[int, str] = {}
+        self._pending_crypto_risk: set[int] = set()
         self._scan_lock = threading.Lock()
         init_db()
 
@@ -319,21 +320,17 @@ class NEoWaveBotService:
         sens_txt = "Строгий (только чистая Река H1)" if cfg.get("signal_sensitivity") == "strict" else "Стандарт (Река H1 + M15 Type 1)"
         offset = float(cfg.get("gold_broker_offset_usd", 0.0))
 
+        c_risk = float(cfg.get("crypto_risk_usd", 10.0))
+        c_risk_s = f"{c_risk:.0f}" if abs(c_risk - round(c_risk)) < 0.005 else f"{c_risk:.2f}"
         txt = (
             f"⚙️ <b>НАСТРОЙКИ БОТА (NEoWave + Neely River)</b>\n"
             f"━━━━━━━━━━━━━━━━━━━━\n"
-            f"🥇 <b>Депозит для Золота (MT5):</b> <code>${cfg['gold_deposit_usd']:.0f}</code>\n"
-            f"₿ <b>Депозит для Биткоина (BingX):</b> <code>${cfg['btc_deposit_usd']:.0f}</code>\n"
-            f"🔷 <b>Депозит для Эфира (BingX):</b> <code>${cfg['eth_deposit_usd']:.0f}</code>\n"
-            f"🛡 <b>Риск на сделку по Нили:</b> <code>{cfg['risk_percent']}%</code> <i>(в средней фазе авто-снижение вдвое)</i>\n"
+            f"💵 <b>Стоп/риск BTC и ETH:</b> <code>${c_risk_s}</code> <i>(всегда полная сумма, без снижения)</i>\n"
+            f"🥇 <b>Депозит для Золота (MT5):</b> <code>${cfg['gold_deposit_usd']:.0f}</code> (риск <code>{cfg['risk_percent']}%</code>)\n"
             f"🕒 <b>Режим новых сигналов:</b> {q_txt}\n"
             f"🎚 <b>Фильтр входов:</b> {sens_txt}\n"
             f"🔧 <b>Поправка цены XAUUSD под брокера:</b> <code>{offset:+.2f}$</code>\n\n"
-            f"<i>Нажмите кнопку ниже для быстрой смены или отправьте команду в чат:</i>\n"
-            f"• <code>/gold 2500</code> — задать свой депозит Золота ($)\n"
-            f"• <code>/btc 1500</code> — задать свой депозит Биткоина ($)\n"
-            f"• <code>/eth 1500</code> — задать свой депозит Эфира ($)\n"
-            f"• <code>/offset +1.20</code> — сдвиг цены XAUUSD под ваш MT5"
+            f"<i>Команды:</i> <code>/risk_usd 50</code> | <code>/gold 2500</code> | <code>/offset +1.20</code>"
         )
         kb = {
             "inline_keyboard": [
@@ -357,6 +354,36 @@ class NEoWaveBotService:
                 [
                     {"text": "⚖️ Стандарт (Река+Type1)", "callback_data": "sens:normal"},
                     {"text": "💎 Строгий (Чистая Река)", "callback_data": "sens:strict"},
+                ],
+            ]
+        }
+        return txt, kb
+
+    def _build_crypto_risk_markup_and_text(self) -> Tuple[str, Dict[str, Any]]:
+        c_risk = float(load_settings().get("crypto_risk_usd", 10.0))
+        c_risk_s = f"{c_risk:.0f}" if abs(c_risk - round(c_risk)) < 0.005 else f"{c_risk:.2f}"
+        txt = (
+            f"💵 <b>РИСК (СТОП) В ДОЛЛАРАХ — BTC и ETH</b>\n"
+            f"━━━━━━━━━━━━━━━━━━━━\n"
+            f"• Текущая сумма стопа: <b><code>${c_risk_s}</code></b>\n"
+            f"• Действует на <b>Биткоин (BTC)</b> и <b>Эфир (ETH)</b> (всегда на полную сумму, без снижения).\n"
+            f"• В каждом сигнале бот сразу посчитает, <b>сколько именно BTC или ETH нужно КУПИТЬ / ПРОДАТЬ</b>.\n"
+            f"• <i>Золото (XAUUSD) эта настройка не затрагивает.</i>\n\n"
+            f"👇 <b>Нажмите готовую сумму или просто отправьте своё число в чат</b> (например: <code>25</code> или <code>75</code>):"
+        )
+        kb = {
+            "inline_keyboard": [
+                [
+                    {"text": "$5", "callback_data": "crisk:5"},
+                    {"text": "$10", "callback_data": "crisk:10"},
+                    {"text": "$20", "callback_data": "crisk:20"},
+                    {"text": "$30", "callback_data": "crisk:30"},
+                ],
+                [
+                    {"text": "$50", "callback_data": "crisk:50"},
+                    {"text": "$100", "callback_data": "crisk:100"},
+                    {"text": "$200", "callback_data": "crisk:200"},
+                    {"text": "$500", "callback_data": "crisk:500"},
                 ],
             ]
         }
@@ -453,15 +480,62 @@ class NEoWaveBotService:
                 self.send_text(chat_id, "Пример команды: <code>/offset +0.80</code> или <code>/offset 0</code>", MAIN_REPLY_KEYBOARD)
             return
 
+        if text.startswith("/risk_usd "):
+            try:
+                val = max(1.0, float(text.split()[1].replace("$", "").replace(",", ".")))
+                update_setting("crypto_risk_usd", val)
+                self._pending_crypto_risk.discard(chat_id)
+                v_s = f"{val:.0f}" if abs(val - round(val)) < 0.005 else f"{val:.2f}"
+                self.send_text(chat_id, f"✅ Сумма стопа для BTC и ETH установлена: <b>${v_s}</b>", MAIN_REPLY_KEYBOARD)
+            except Exception:
+                self.send_text(chat_id, "Пример команды: <code>/risk_usd 50</code>", MAIN_REPLY_KEYBOARD)
+            return
+
+        if "Риск $" in text or text.lower() == "/risk_usd":
+            self._pending_alert_asset.pop(chat_id, None)
+            self._pending_crypto_risk.add(chat_id)
+            rk_txt, rk_kb = self._build_crypto_risk_markup_and_text()
+            self.send_text(chat_id, rk_txt, reply_markup=rk_kb)
+            return
+
         if "Алерты" in text or text.lower() == "/alert":
             self._pending_alert_asset.pop(chat_id, None)
+            self._pending_crypto_risk.discard(chat_id)
             al_txt, al_kb = self._build_alerts_markup_and_text(chat_id)
             self.send_text(chat_id, al_txt, reply_markup=al_kb)
             return
 
+        # Если пользователь сейчас вводит сумму стопа в $ после нажатия «💵 Риск $ (BTC/ETH)»
+        if chat_id in self._pending_crypto_risk:
+            menu_words = ("Золото", "Биткоин", "Эфир", "Статистика", "Алерты", "Искать сигнал", "Активные сделки", "Настройки", "Памятка", "Риск", "/")
+            if not any(w in text for w in menu_words):
+                raw_num = text.replace("$", "").replace(" ", "").replace(",", ".")
+                try:
+                    val = float(raw_num)
+                    if val < 1.0:
+                        raise ValueError("< 1")
+                except Exception:
+                    self.send_text(
+                        chat_id,
+                        "⚠️ Введите сумму стопа в долларах числом ≥ 1 (например: <code>25</code> или <code>50</code>), или нажмите любую кнопку меню.",
+                        reply_markup=MAIN_REPLY_KEYBOARD,
+                    )
+                    return
+                self._pending_crypto_risk.discard(chat_id)
+                update_setting("crypto_risk_usd", val)
+                v_s = f"{val:.0f}" if abs(val - round(val)) < 0.005 else f"{val:.2f}"
+                self.send_text(
+                    chat_id,
+                    f"✅ <b>Риск (стоп) для BTC и ETH установлен: ${v_s}</b>\n"
+                    f"В каждом сигнале по Биткоину и Эфиру бот будет считать точное количество монет ровно под стоп <b>${v_s}</b>.",
+                    reply_markup=MAIN_REPLY_KEYBOARD,
+                )
+                return
+            self._pending_crypto_risk.discard(chat_id)
+
         # Если пользователь сейчас вводит цену после выбора актива в меню «🔔 Алерты»
         if chat_id in self._pending_alert_asset:
-            menu_words = ("Золото", "Биткоин", "Эфир", "Статистика", "Искать сигнал", "Активные сделки", "Настройки", "Памятка", "/")
+            menu_words = ("Золото", "Биткоин", "Эфир", "Риск", "Алерты", "Статистика", "Искать сигнал", "Активные сделки", "Настройки", "Памятка", "/")
             if not any(w in text for w in menu_words):
                 raw_num = text.replace(" ", "").replace(",", ".")
                 try:
@@ -640,7 +714,21 @@ class NEoWaveBotService:
         chat_id = int(msg.get("chat", {}).get("id", 0))
 
         ack_text = "Готово!"
-        if data.startswith("risk:"):
+        if data.startswith("crisk:"):
+            val = max(1.0, float(data.split(":")[1]))
+            update_setting("crypto_risk_usd", val)
+            if chat_id:
+                self._pending_crypto_risk.discard(chat_id)
+            v_s = f"{val:.0f}" if abs(val - round(val)) < 0.005 else f"{val:.2f}"
+            ack_text = f"Стоп BTC/ETH: ${v_s}"
+            if chat_id:
+                self.send_text(
+                    chat_id,
+                    f"✅ <b>Риск (стоп) для BTC и ETH обновлён: ${v_s}</b>\n"
+                    f"Теперь в каждом сигнале по Биткоину и Эфиру бот посчитает, сколько именно монет КУПИТЬ / ПРОДАТЬ под стоп <b>${v_s}</b>.",
+                    MAIN_REPLY_KEYBOARD,
+                )
+        elif data.startswith("risk:"):
             val = float(data.split(":")[1])
             update_setting("risk_percent", val)
             ack_text = f"Риск установлен: {val}%"
@@ -682,6 +770,7 @@ class NEoWaveBotService:
         elif data.startswith("alert_new:"):
             asset = data.split(":")[1]
             if chat_id:
+                self._pending_crypto_risk.discard(chat_id)
                 self._pending_alert_asset[chat_id] = asset
                 cur_a = self.latest_analysis.get(asset)
                 if cur_a is None:
@@ -726,7 +815,7 @@ class NEoWaveBotService:
             except Exception:
                 pass
 
-        if chat_id and not data.startswith(("close:", "alert_new:", "alert_del:", "stats:")):
+        if chat_id and not data.startswith(("close:", "alert_new:", "alert_del:", "stats:", "crisk:")):
             st_txt, st_kb = self._build_settings_markup_and_text()
             self.send_text(chat_id, f"✅ <b>{html.escape(ack_text)}</b>\n\n{st_txt}", reply_markup=st_kb)
 

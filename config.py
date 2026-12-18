@@ -22,10 +22,11 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "telegram_token": "",
     "chat_ids": [],
     "owner_chat_id": None,
-    # Управление риском по канону Гленна Нили (1% на сделку, 0.5% в непредсказуемой фазе)
+    # Управление риском: для Золота (% депозита), для BTC и ETH — фиксированный стоп в долларах ($)
     "gold_deposit_usd": 1000.0,
     "btc_deposit_usd": 1000.0,
     "eth_deposit_usd": 1000.0,
+    "crypto_risk_usd": 10.0,
     "risk_percent": 1.0,
     # Умный дневной режим: новые входы с 08:00 до 23:00 по часовому поясу трейдера (UTC+3 по умолчанию), ведение открытых — 24/7
     "quiet_mode_enabled": True,

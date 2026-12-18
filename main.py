@@ -40,6 +40,7 @@ def _apply_cloud_env_settings() -> None:
         "GOLD_DEPOSIT_USD": "gold_deposit_usd",
         "BTC_DEPOSIT_USD": "btc_deposit_usd",
         "ETH_DEPOSIT_USD": "eth_deposit_usd",
+        "CRYPTO_RISK_USD": "crypto_risk_usd",
         "RISK_PERCENT": "risk_percent",
         "GOLD_BROKER_OFFSET_USD": "gold_broker_offset_usd",
     }
