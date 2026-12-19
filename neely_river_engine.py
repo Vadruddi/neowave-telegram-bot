@@ -519,15 +519,17 @@ def _format_position_size(
         if raw_lots < 0.01:
             return risk_usd, f"0.01 лота MT5 (мин. лот даст риск ~${actual_risk:.2f} при целевом ${risk_usd:.2f})"
         return risk_usd, f"{lots:.2f} лота MT5 (риск ${actual_risk:.2f} = {risk_pct:.1f}% от ${deposit_usd:.0f})"
+    # Учитываем круговую комиссию BingX (0.05% вход + 0.05% стоп = 0.10%), чтобы реальный минус по стопу был ровно risk_usd!
+    eff_dist = dist + entry * 0.0010
     action_ru = "КУПИТЬ" if direction == 1 else "ПРОДАТЬ"
     if asset == "ETHUSDT":
-        eth_qty = risk_usd / dist
+        eth_qty = risk_usd / eff_dist
         notional_usdt = eth_qty * entry
-        return risk_usd, f"{action_ru} {eth_qty:.3f} ETH (~${notional_usdt:.0f} на BingX)"
-    # BTC на BingX: количество монет BTC = risk_usd / dist
-    btc_qty = risk_usd / dist
+        return risk_usd, f"{action_ru} {eth_qty:.3f} ETH (~${notional_usdt:.0f} на BingX, с учётом ком.)"
+    # BTC на BingX: количество монет BTC = risk_usd / eff_dist
+    btc_qty = risk_usd / eff_dist
     notional_usdt = btc_qty * entry
-    return risk_usd, f"{action_ru} {btc_qty:.4f} BTC (~${notional_usdt:.0f} на BingX)"
+    return risk_usd, f"{action_ru} {btc_qty:.4f} BTC (~${notional_usdt:.0f} на BingX, с учётом ком.)"
 
 
 def is_gold_forex_weekend(now_utc: Optional[datetime.datetime] = None) -> bool:
@@ -694,7 +696,10 @@ def analyze_asset_full(data: MultiTimeframeData, btc_top_down_dir: Optional[int]
         buffer = max(tick * 3, atr_m15 * 0.35)
 
         # Адекватная защита от слишком узкого стопа (учитываем шпили и спред фьючерса BingX / MT5)
-        if data.asset in ("BTCUSDT", "ETHUSDT"):
+        if data.asset == "ETHUSDT":
+            min_dist = max(atr_m15 * 1.60, cur_p * 0.0075)
+            max_dist = max(atr_m15 * 4.5, cur_p * 0.018)
+        elif data.asset == "BTCUSDT":
             min_dist = max(atr_m15 * 1.45, cur_p * 0.0055)
             max_dist = max(atr_m15 * 4.2, cur_p * 0.015)
         else:
