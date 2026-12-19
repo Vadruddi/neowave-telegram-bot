@@ -44,6 +44,8 @@ class MultiTimeframeData:
     bars_m5: List[Bar]              # 5-минутные вспомогательные бары (для хронологии H1)
     bars_m1: List[Bar]              # 1-минутные вспомогательные бары (для хронологии M15)
     fetched_at: float
+    futures_price: Optional[float] = None
+    futures_source_label: str = ""
 
 
 _SESSION = requests.Session()
@@ -125,6 +127,35 @@ def _fetch_binance_spot_klines(symbol: str, interval: str, limit: int = 500) -> 
     return bars
 
 
+def _fetch_crypto_futures_price(bingx_symbol: str, binance_symbol: str) -> Tuple[Optional[float], str]:
+    """Возвращает текущую цену бессрочного фьючерса для расчёта фьючерсного стопа (анализ остаётся на споте)."""
+    try:
+        r = _SESSION.get(
+            "https://open-api.bingx.com/openApi/swap/v2/quote/price",
+            params={"symbol": bingx_symbol},
+            timeout=8,
+        )
+        r.raise_for_status()
+        payload = r.json()
+        if payload.get("code") == 0 and payload.get("data") and payload["data"].get("price") is not None:
+            return float(payload["data"]["price"]), "BingX фьючерс"
+    except Exception:
+        pass
+    try:
+        r = _SESSION.get(
+            "https://fapi.binance.com/fapi/v1/ticker/price",
+            params={"symbol": binance_symbol},
+            timeout=8,
+        )
+        r.raise_for_status()
+        data = r.json()
+        if data.get("price") is not None:
+            return float(data["price"]), "Binance фьючерс"
+    except Exception:
+        pass
+    return None, ""
+
+
 def fetch_btc_data() -> MultiTimeframeData:
     cfg = load_settings()
     sym = cfg.get("btc_spot_symbol", "BTC-USDT")
@@ -143,6 +174,8 @@ def fetch_btc_data() -> MultiTimeframeData:
         m5 = _fetch_binance_spot_klines("BTCUSDT", "5m", 500)
         m1 = _fetch_binance_spot_klines("BTCUSDT", "1m", 500)
         source = "Spot Cash Reserve (BTCUSDT)"
+
+    fut_price, fut_src = _fetch_crypto_futures_price(sym, "BTCUSDT")
 
     # Фирменный таймфрейм Гленна Нили для 24-часовых рынков: 288 минут = 17 280 секунд (1/5 суток)
     # Собираем из 15-минутных и часовых баров для максимальной глубины истории
@@ -165,6 +198,8 @@ def fetch_btc_data() -> MultiTimeframeData:
         bars_m5=m5,
         bars_m1=m1,
         fetched_at=time.time(),
+        futures_price=round(fut_price, 1) if fut_price is not None else None,
+        futures_source_label=fut_src,
     )
 
 
@@ -186,6 +221,8 @@ def fetch_eth_data() -> MultiTimeframeData:
         m1 = _fetch_binance_spot_klines("ETHUSDT", "1m", 500)
         source = "Spot Cash Reserve (ETHUSDT)"
 
+    fut_price, fut_src = _fetch_crypto_futures_price(sym, "ETHUSDT")
+
     combined_for_288: Dict[int, Bar] = {b.timestamp: b for b in aggregate_bars(h1, 17280)}
     m15_288 = aggregate_bars(m15, 17280)
     for b in m15_288[1:]:
@@ -205,6 +242,8 @@ def fetch_eth_data() -> MultiTimeframeData:
         bars_m5=m5,
         bars_m1=m1,
         fetched_at=time.time(),
+        futures_price=round(fut_price, 2) if fut_price is not None else None,
+        futures_source_label=fut_src,
     )
 
 

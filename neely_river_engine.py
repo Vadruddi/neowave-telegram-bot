@@ -111,6 +111,9 @@ class TradeSignal:
     position_size_label: str            # Готовый расчёт лота для MT5 или объёма BTC/USDT для BingX
     setup_title_ru: str
     reasons_ru: List[str]
+    futures_stop_loss: Optional[float] = None
+    futures_basis: Optional[float] = None
+    futures_source_label: str = ""
 
 
 @dataclass
@@ -739,6 +742,16 @@ def analyze_asset_full(data: MultiTimeframeData, btc_top_down_dir: Optional[int]
         # Уникальный ID сигнала с точностью до секунды (чтобы повторный вход не затирал закрытый стоп в статистике!)
         sig_id = f"{data.asset}_{'L' if candidate_dir == 1 else 'S'}_{int(time.time())}"
 
+        # Для BTC и ETH рассчитываем цену стоп-лосса на фьючерсах с учётом живой разницы со спотом (Золото не трогаем)
+        fut_sl: Optional[float] = None
+        fut_basis: Optional[float] = None
+        fut_src = ""
+        if data.asset in ("BTCUSDT", "ETHUSDT") and data.futures_price is not None and data.futures_price > 0:
+            raw_basis = data.futures_price - cur_p
+            fut_basis = _round_price(data.asset, raw_basis)
+            fut_sl = _round_price(data.asset, stop_price + raw_basis)
+            fut_src = data.futures_source_label or "фьючерс"
+
         trade_signal = TradeSignal(
             signal_id=sig_id,
             asset=data.asset,
@@ -760,6 +773,9 @@ def analyze_asset_full(data: MultiTimeframeData, btc_top_down_dir: Optional[int]
             position_size_label=pos_label,
             setup_title_ru=setup_title,
             reasons_ru=reasons,
+            futures_stop_loss=fut_sl,
+            futures_basis=fut_basis,
+            futures_source_label=fut_src,
         )
         watch_hint = "Сформирован активный сигнал входа!"
     else:
