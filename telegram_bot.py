@@ -39,6 +39,20 @@ from profit_protection import (
 )
 
 
+BOT_MENU_COMMANDS: List[Dict[str, str]] = [
+    {"command": "gold", "description": "Разбор Золота (XAUUSD Spot)"},
+    {"command": "btc", "description": "Разбор Биткоина (BTC-USDT)"},
+    {"command": "eth", "description": "Разбор Эфира (ETH-USDT)"},
+    {"command": "risk_usd", "description": "Риск (стоп) в $ для BTC и ETH"},
+    {"command": "stats", "description": "Статистика закрытых сделок"},
+    {"command": "trades", "description": "Активные сделки в отслеживании"},
+    {"command": "alert", "description": "Ценовые алерты (создать / список)"},
+    {"command": "settings", "description": "Настройки бота и фильтра"},
+    {"command": "help", "description": "Памятка по работе с ботом"},
+    {"command": "start", "description": "Обновить главное меню"},
+]
+
+
 MAIN_REPLY_KEYBOARD = {
     "keyboard": [
         [{"text": "🥇 Золото (XAUUSD)"}, {"text": "₿ Биткоин (BTC)"}, {"text": "🔷 Эфир (ETH)"}],
@@ -189,6 +203,22 @@ class NEoWaveBotService:
     # ЗАПУСК И ОСТАНОВКА СЕРВИСА
     # =================================================================
 
+    def _register_bot_menu(self, token: str) -> None:
+        """Регистрирует список всех команд и синюю кнопку «≡ Меню» слева от поля ввода Telegram."""
+        try:
+            self._http.post(
+                self._api_url(token, "setMyCommands"),
+                json={"commands": BOT_MENU_COMMANDS},
+                timeout=10,
+            )
+            self._http.post(
+                self._api_url(token, "setChatMenuButton"),
+                json={"menu_button": {"type": "commands"}},
+                timeout=10,
+            )
+        except Exception as e:
+            self.log(f"Не удалось зарегистрировать кнопку Меню: {e}")
+
     def start(self) -> None:
         if self.is_running:
             return
@@ -202,6 +232,7 @@ class NEoWaveBotService:
             self._http.post(self._api_url(token, "deleteWebhook"), timeout=8)
         except Exception:
             pass
+        self._register_bot_menu(token)
         self.bot_username = me.get("username", "")
         self._stop_event.clear()
 
@@ -587,7 +618,7 @@ class NEoWaveBotService:
             else:
                 self._pending_alert_asset.pop(chat_id, None)
 
-        if "Золото" in text or text.lower() == "/xau":
+        if "Золото" in text or text.lower() in ("/xau", "/gold"):
             self.send_text(chat_id, "⏳ Строю хронологический Wave-график и провожу Top-Down разбор Золота (XAUUSD)...")
             try:
                 analysis = self.run_single_asset_analysis("XAUUSD")
@@ -600,7 +631,7 @@ class NEoWaveBotService:
                 self.send_text(chat_id, f"⚠️ Ошибка загрузки котировок Золота: {html.escape(str(e))}")
             return
 
-        if "Биткоин" in text or text.lower() == "/btc_scan":
+        if "Биткоин" in text or text.lower() in ("/btc_scan", "/btc"):
             self.send_text(chat_id, "⏳ Строю хронологический Wave-график и провожу Top-Down разбор Биткоина (BingX)...")
             try:
                 analysis = self.run_single_asset_analysis("BTCUSDT")
@@ -613,7 +644,7 @@ class NEoWaveBotService:
                 self.send_text(chat_id, f"⚠️ Ошибка загрузки котировок Биткоина: {html.escape(str(e))}")
             return
 
-        if "Эфир" in text or text.lower() == "/eth_scan":
+        if "Эфир" in text or text.lower() in ("/eth_scan", "/eth"):
             self.send_text(chat_id, "⏳ Строю хронологический Wave-график и провожу Top-Down разбор Эфира (ETH-USDT BingX)...")
             try:
                 analysis = self.run_single_asset_analysis("ETHUSDT")
@@ -664,7 +695,7 @@ class NEoWaveBotService:
                 self.send_text(chat_id, summary, reply_markup=MAIN_REPLY_KEYBOARD)
             return
 
-        if "Активные сделки" in text:
+        if "Активные сделки" in text or text.lower() == "/trades":
             trades = get_active_trades()
             if not trades:
                 self.send_text(
@@ -696,12 +727,12 @@ class NEoWaveBotService:
             self.send_text(chat_id, "\n".join(lines), reply_markup={"inline_keyboard": inline_btns})
             return
 
-        if "Настройки" in text:
+        if "Настройки" in text or text.lower() == "/settings":
             st_txt, st_kb = self._build_settings_markup_and_text()
             self.send_text(chat_id, st_txt, reply_markup=st_kb)
             return
 
-        if "Памятка" in text:
+        if "Памятка" in text or text.lower() == "/help":
             guide = (
                 "📘 <b>КАК РАБОТАТЬ ПО СИГНАЛАМ БОТА:</b>\n\n"
                 "1️⃣ <b>Главное правило капитала:</b> <i>«Возврат КАПИТАЛА важнее доходности НА капитал»</i>. Задайте комфортную сумму стопа в долларах через кнопку <b>💵 Риск $ (BTC/ETH)</b> (бот сам считает точное количество монет для покупки/продажи).\n\n"
