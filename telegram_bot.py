@@ -20,7 +20,7 @@ import requests
 from chart_renderer import render_analysis_chart
 from config import load_settings, register_chat_id, save_settings, update_setting
 from data_feed import fetch_btc_data, fetch_eth_data, fetch_gold_data
-from neely_river_engine import FullAssetAnalysis, analyze_asset_full
+from neely_river_engine import FullAssetAnalysis, analyze_asset_full, is_gold_forex_weekend
 from profit_protection import (
     add_price_alert,
     can_open_new_signal,
@@ -289,6 +289,8 @@ class NEoWaveBotService:
             for asset in ("XAUUSD", "BTCUSDT", "ETHUSDT"):
                 if self._stop_event.is_set() and force_send_digest_to is None:
                     break
+                if asset == "XAUUSD" and force_send_digest_to is None and is_gold_forex_weekend():
+                    continue
                 try:
                     analysis = self.run_single_asset_analysis(asset)
                 except Exception as e:

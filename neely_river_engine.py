@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+import datetime
 import math
 import time
 from dataclasses import dataclass, field
@@ -529,6 +530,13 @@ def _format_position_size(
     return risk_usd, f"{action_ru} {btc_qty:.4f} BTC (~${notional_usdt:.0f} на BingX)"
 
 
+def is_gold_forex_weekend(now_utc: Optional[datetime.datetime] = None) -> bool:
+    """Форекс-рынок золота (XAUUSD) закрыт с пятницы 22:00 UTC до воскресенья 23:00 UTC."""
+    dt = now_utc or datetime.datetime.now(datetime.timezone.utc)
+    wd, hr = dt.weekday(), dt.hour
+    return (wd == 4 and hr >= 22) or wd == 5 or (wd == 6 and hr < 23)
+
+
 def _round_price(asset: str, p: float) -> float:
     return round(p, 2) if asset in ("XAUUSD", "ETHUSDT") else round(p, 1)
 
@@ -675,6 +683,9 @@ def analyze_asset_full(data: MultiTimeframeData, btc_top_down_dir: Optional[int]
 
     min_threshold = 58.0
     trade_signal: Optional[TradeSignal] = None
+    gold_weekend_closed = (data.asset == "XAUUSD") and is_gold_forex_weekend()
+    if gold_weekend_closed:
+        candidate_dir = 0
 
     if candidate_dir != 0 and score >= min_threshold:
         # ОБЪЕКТИВНЫЙ СТОП-ЛОСС NRT: точка, где все 3 группы трейдеров теряют контроль над M15
@@ -779,35 +790,41 @@ def analyze_asset_full(data: MultiTimeframeData, btc_top_down_dir: Optional[int]
         )
         watch_hint = "Сформирован активный сигнал входа!"
     else:
-        # Объясняем простыми словами для трейдера, чего именно ждёт алгоритм Нили прямо сейчас
-        _fp = (lambda p: f"{p:.2f}") if data.asset in ("XAUUSD", "ETHUSDT") else (lambda p: f"{p:.1f}")
-        if river_h1.environment == "LAKE":
+        if gold_weekend_closed:
             watch_hint = (
-                f"{btc_blocked_note}Рынок на H1 в фазе «Озеро» (боковой баланс, позиция {river_h1.position_in_river_pct:.0f}% канала). "
-                f"Ждём выхода из баланса ({_fp(river_h1.south_bank)} – {_fp(river_h1.north_bank)}) или чёткого M15 Type 1."
+                "⏸ Выходной день: Форекс-рынок золота закрыт (Пт 22:00 – Вс 23:00 UTC). "
+                "Новые сигналы по золоту отключены до открытия рынка в понедельник."
             )
-        elif river_h1.environment == "RIVER_UP":
-            if river_h1.position_in_river_pct > 58.0:
-                watch_hint = (
-                    f"{btc_blocked_note}На H1 восходящая Река, цена уже высоко у Северного берега ({river_h1.position_in_river_pct:.0f}% русла, MOAT {moat.oscillator:.0f}/100) — "
-                    f"покупать на хаях рискованно. Ждём замедленного отката в зону {_fp(river_h1.lower_horizon)}–{_fp(river_h1.center_line)} и разворота M15 вверх."
-                )
-            else:
-                watch_hint = (
-                    f"{btc_blocked_note}На H1 восходящая Река, цена уже в зоне отката ({river_h1.position_in_river_pct:.0f}% русла). "
-                    f"Ждём разворота M15 вверх и пробоя свинг-контроля {_fp(nrt_m15.motion_stop_price)} для входа в LONG с коротким стопом."
-                )
         else:
-            if river_h1.position_in_river_pct < 42.0:
+            # Объясняем простыми словами для трейдера, чего именно ждёт алгоритм прямо сейчас
+            _fp = (lambda p: f"{p:.2f}") if data.asset in ("XAUUSD", "ETHUSDT") else (lambda p: f"{p:.1f}")
+            if river_h1.environment == "LAKE":
                 watch_hint = (
-                    f"{btc_blocked_note}На H1 нисходящая Река, цена уже низко у Южного берега ({river_h1.position_in_river_pct:.0f}% русла) — "
-                    f"продавать на низах рискованно. Ждём отскока 33–66% в зону {_fp(river_h1.center_line)}–{_fp(river_h1.upper_horizon)}."
+                    f"{btc_blocked_note}Рынок на H1 в фазе «Озеро» (боковой баланс, позиция {river_h1.position_in_river_pct:.0f}% канала). "
+                    f"Ждём выхода из баланса ({_fp(river_h1.south_bank)} – {_fp(river_h1.north_bank)}) или чёткого M15 Type 1."
                 )
+            elif river_h1.environment == "RIVER_UP":
+                if river_h1.position_in_river_pct > 58.0:
+                    watch_hint = (
+                        f"{btc_blocked_note}На H1 восходящая Река, цена уже высоко у Северного берега ({river_h1.position_in_river_pct:.0f}% русла, MOAT {moat.oscillator:.0f}/100) — "
+                        f"покупать на хаях рискованно. Ждём замедленного отката в зону {_fp(river_h1.lower_horizon)}–{_fp(river_h1.center_line)} и разворота M15 вверх."
+                    )
+                else:
+                    watch_hint = (
+                        f"{btc_blocked_note}На H1 восходящая Река, цена уже в зоне отката ({river_h1.position_in_river_pct:.0f}% русла). "
+                        f"Ждём разворота M15 вверх и пробоя свинг-контроля {_fp(nrt_m15.motion_stop_price)} для входа в LONG с коротким стопом."
+                    )
             else:
-                watch_hint = (
-                    f"{btc_blocked_note}На H1 нисходящая Река, цена поднялась к верхней зоне сопротивления ({river_h1.position_in_river_pct:.0f}% русла). "
-                    f"Ждём разворота M15 вниз (пробоя контроля ML {_fp(nrt_m15.motion_stop_price)}) для SHORT, либо закрепления выше берега для смены тренда."
-                )
+                if river_h1.position_in_river_pct < 42.0:
+                    watch_hint = (
+                        f"{btc_blocked_note}На H1 нисходящая Река, цена уже низко у Южного берега ({river_h1.position_in_river_pct:.0f}% русла) — "
+                        f"продавать на низах рискованно. Ждём отскока 33–66% в зону {_fp(river_h1.center_line)}–{_fp(river_h1.upper_horizon)}."
+                    )
+                else:
+                    watch_hint = (
+                        f"{btc_blocked_note}На H1 нисходящая Река, цена поднялась к верхней зоне сопротивления ({river_h1.position_in_river_pct:.0f}% русла). "
+                        f"Ждём разворота M15 вниз (пробоя контроля ML {_fp(nrt_m15.motion_stop_price)}) для SHORT, либо закрепления выше берега для смены тренда."
+                    )
 
     ict_sweeps, ict_summary = _build_ict_sweeps_summary(data.asset, data)
 
